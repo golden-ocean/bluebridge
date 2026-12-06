@@ -1,0 +1,50 @@
+# BlueBridge 工作区清单
+# 阶段：M1 骨架（各 crate 仅有占位实现与占位测试）
+
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+# MSRV 与 rust-toolchain.toml 保持一致：目前不承诺支持更旧的编译器。
+rust-version = "1.99"
+license = "MIT"
+authors = ["Ocean"]
+publish = false
+
+# 统一依赖版本，避免工作区内出现重复版本。
+# 每个依赖的引入理由见 AGENTS.md「依赖引入」一节。
+[workspace.dependencies]
+bb-core = { path = "crates/bb-core" }
+bb-bluez = { path = "crates/bb-bluez" }
+bb-windows = { path = "crates/bb-windows" }
+bb-transfer = { path = "crates/bb-transfer" }
+bb-helper = { path = "crates/bb-helper" }
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+zeroize = { version = "1", features = ["derive"] }
+
+# 工作区统一 lint。说明：
+# - unsafe_code = "deny"：本项目目前不需要 unsafe；将来若 Windows 注册表必须走 FFI，
+#   再在具体 crate 内用 #[allow(unsafe_code)] 局部放开并写 SAFETY 注释。
+# - unwrap_used / expect_used 不放在工作区级别，因为工作区 lint 会连测试一起约束；
+#   改为在各库 crate 的 lib.rs 里用 cfg_attr(not(test), deny(...)) 声明。
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+# dbg! 可能把密钥打进日志，工作区级禁止。
+dbg_macro = "deny"
+# print_stdout 不放工作区级：CLI 需要正常输出；
+# 改为在各库 crate 的 lib.rs 里用 cfg_attr(not(test), deny(...)) 声明。
+todo = "warn"
+unimplemented = "warn"
+
+[profile.release]
+# 发布构建关闭调试信息，减小体积；密钥相关代码不依赖调试信息。
+debug = false

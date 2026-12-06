@@ -1,0 +1,96 @@
+# AGENTS.md — BlueBridge 协作与编码约定
+
+本文件是本仓库对所有贡献者（含 AI 代理）的硬性约定。**违反其中"安全硬规则"的改动一律不予合并。**
+
+## 项目一句话
+
+在 Windows 11 与 Debian 双系统之间同步蓝牙配对密钥（同一块蓝牙适配器、同一 MAC），
+让键盘、鼠标、耳机无需反复重新配对。
+
+## 阶段流程（M0–M8）
+
+每个阶段完成后必须停下，等待 Ocean 确认后再进入下一阶段。阶段结束时需列出：
+本阶段完成了什么、如何验证、剩余风险、需要 Ocean 做的真机验证。
+阶段结束时还要以**安全审计员**视角自查：密钥泄露、路径注入、TOCTOU、
+回滚是否覆盖所有失败路径、dry-run 是否真的零写入。
+
+| 阶段 | 内容 |
+| --- | --- |
+| M0 | `docs/formats.md` 草稿（字段映射、字节序、待验证清单） |
+| M1 | 工作区骨架、CI、rust-toolchain、deny.toml、各 crate 空壳与占位测试 |
+| M2 | bb-core：数据模型、转换、导出格式与加密、脱敏测试、proptest |
+| M3 | bb-bluez：INI 往返保真、备份、原子写入、restore、dry-run |
+| M4 | bb-windows：Registry trait + FakeRegistry、真实读写、快速启动检测 |
+| M5 | bb-transfer 与 bb-helper：传输实现、特权帮助程序最小接口 |
+| M6 | bb-gui：向导状态机、中英文、字体；打通 Windows → Linux |
+| M7 | 反向同步与 BLE 完整：EDIV/ERand/IRK、地址漂移、irk-probe |
+| M8 | README（中英）、docs/compat.md、release 工作流、CHANGELOG |
+
+## 已确认决策（不要再向 Ocean 确认）
+
+1. 许可：单一 MIT。
+2. 口令加密：使用 `age`（其口令 KDF 为 scrypt，不是 argon2）。
+3. 冲突语义：逐设备记录 + 时间戳；导入按设备合并并提示冲突，不做整份快照覆盖。
+4. 特权帮助程序：**同一个可执行文件**的 `--helper` 子命令；IPC 走管道，密钥不落盘。
+   - 主产品可执行文件（bb-gui 产出的 `bluebridge`）与 `bluebridge-cli` 都提供该入口，
+     逻辑统一放在 `bb-helper` 库中，避免两份实现。
+5. 提权：GUI 以普通权限运行；需要读写系统蓝牙数据时由 `pkexec`（Linux）/
+   UAC（Windows）拉起 `--helper`。**不采用"直接以管理员运行 GUI"**。
+6. 界面语言：前期英文，中文后置；i18n 抽象先预留。egui 采用稳定版本（M6 锁定）。
+7. 完整性提示：导出文件带 `exported_at` / `source_os` / 逐设备 `paired_at` 与 payload 摘要。
+8. 传输：默认共享文件（Windows NTFS 分区），同时支持手动选择文件；不联网、不遥测。
+
+## 安全硬规则
+
+1. **密钥永不出现在日志、错误信息、Debug、panic、测试快照中**。
+   密钥类型实现 `Zeroize` / `ZeroizeOnDrop`，`Debug` 输出必须脱敏。
+2. fixture 只用伪造数据；**绝不提交真实 MAC 与密钥**（`.gitignore` 已排除 `*.bbexp`）。
+3. 路径拼接必须防止由设备名、适配器名注入 `../`。
+   约定：**路径与注册表键名只由通过校验的 MAC 构造**，`name` 等自由文本永不参与拼接。
+4. 先备份、可回滚、失败自动回滚；写入前展示差异并要求确认（`--yes` 才可跳过）。
+5. 不复制其他项目（bt-dualboot、Dualtooth 等）的代码；只依据公开格式文档与
+   `docs/formats.md` 自行实现。
+6. 库 crate 禁止 `unwrap`/`expect`（测试除外）；库用 `thiserror`，应用用 `anyhow`。
+7. 平台相关代码用 `cfg` 隔离；`bb-core` 必须能在任意平台编译和测试。
+8. 依赖引入要说明理由，并通过 `cargo-deny` 检查许可证。
+9. dry-run 必须对系统文件与注册表**零写入**（不创建备份、不写临时文件、不改 mtime）。
+
+## 编码与命名约定
+
+- 地道 Rust 风格：**禁止** Java/OOP 式命名——不要 `Impl` 后缀、`I` 前缀、`Abstract`、
+  `DTO`、`VO`、`Manager`、`Helper`（`bb-helper` 是 crate 名，不受影响）之类命名。
+- 类型用名词，函数用动词；错误枚举按"发生了什么"命名，不按"谁抛出的"命名。
+- 注释与文档使用中文；标识符、命令、诊断、API 名保留英文。
+- 公开 API 写 rustdoc；涉及安全约束（权限、零写入、路径来源）必须在文档注释里写明。
+- 不使用 `unsafe`（工作区 `unsafe_code = "deny"`）。若将来 Windows 侧必须走 FFI，
+  需在具体位置 `#[allow(unsafe_code)]` 并写 `SAFETY` 契约，同时更新本文件。
+- 不引入 async runtime：本项目是同步的桌面工具。
+- 依赖版本统一放在根 `Cargo.toml` 的 `[workspace.dependencies]`，各 crate 用 `workspace = true`。
+
+## 依赖引入（当前清单与理由）
+
+| 依赖 | 用途 | 引入阶段 | 许可证 |
+| --- | --- | --- | --- |
+| `serde` + `serde_json` | 数据模型与导出文件（JSON v1）的序列化 | M1/M2 | MIT OR Apache-2.0 |
+| `thiserror` | 库 crate 的错误类型 | M1/M2 | MIT OR Apache-2.0 |
+| `zeroize` | 密钥内存擦除 | M1/M2 | MIT OR Apache-2.0 |
+
+后续阶段计划引入（引入时必须补齐本表并跑 `cargo deny check`）：
+`age`（M2，口令加密）、`proptest`（M2，性质测试）、Windows 注册表访问库（M4）、
+`anyhow`（M5，应用层错误）、egui/eframe（M6）。
+
+## 不确定项的处理（重要）
+
+`docs/formats.md` 第 6 节列出了 V1–V12 待真机验证项。规则：
+- 未验证的内容**不得臆测**；在代码中标注"待真机验证"，
+  并体现为可配置策略或显式 `NeedsVerification` 错误；
+- 遇到这类情况先停下来问 Ocean，或先给出可执行的验证方案；
+- 验证结果回填到 `docs/formats.md` 与 `docs/compat.md`。
+
+## 输出格式约定（面向 AI 代理的回答）
+
+1. 先给结论，再展开说明。
+2. 新建或大改的文件：给出完整文件内容，并说明文件路径；代码内使用中文行内注释，
+   并附可运行的测试。
+3. 小改动：只给需要修改的片段与位置（哪个文件、哪个函数、改哪几行），不重写整个文件。
+4. 每个阶段结束时列出：完成了什么、如何验证、剩余风险、需要 Ocean 做的真机验证。

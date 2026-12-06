@@ -1,0 +1,17 @@
+[package]
+name = "bb-gui"
+description = "BlueBridge 图形界面：向导式状态机与 egui 视图"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+bb-core = { workspace = true }
+bb-transfer = { workspace = true }
+bb-helper = { workspace = true }
+
+[lints]
+workspace = true

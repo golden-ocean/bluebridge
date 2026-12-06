@@ -1,0 +1,13 @@
+# Rust 构建产物
+/target/
+**/*.rs.bk
+
+# 本地临时导出文件（含真实密钥，绝不能提交）
+*.bbexp
+*.bbexp.age
+*.bak
+
+# 编辑器与系统文件
+.idea/
+.vscode/
+.DS_Store

@@ -1,0 +1,6 @@
+# 锁定工具链，保证本地与 CI 使用同一编译器。
+# 说明：仓库内所有 crate 的 MSRV（rust-version）与此版本一致。
+[toolchain]
+channel = "1.99.1"
+profile = "minimal"
+components = ["clippy", "rustfmt"]

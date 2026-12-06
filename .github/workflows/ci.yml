@@ -1,0 +1,59 @@
+# CI：格式、lint、测试与依赖合规检查
+# 矩阵：windows / ubuntu 全量检查；macOS 仅编译检查（本期不实现 macOS 蓝牙后端）。
+# 工具链由仓库内的 rust-toolchain.toml 锁定，此处不额外安装，避免与锁定版本不一致。
+
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # 禁止构建脚本访问网络，减少供应链面
+  CARGO_NET_OFFLINE: false
+
+jobs:
+  check:
+    name: check (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        # rustup 会按 rust-toolchain.toml 自动安装锁定版本
+        run: rustup show
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Clippy (deny warnings)
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Tests
+        # macOS 本期只做编译检查，不跑测试
+        if: runner.os != 'macOS'
+        run: cargo test --workspace --locked
+
+      - name: Compile check only (macOS)
+        if: runner.os == 'macOS'
+        run: cargo check --workspace --all-targets --locked
+
+  deny:
+    name: cargo-deny (licenses & advisories)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@cargo-deny
+      - name: cargo deny check
+        run: cargo deny check

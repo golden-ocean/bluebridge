@@ -1,0 +1,54 @@
+{
+  "format": "bluebridge-export",
+  "version": 1,
+  "exported_at": "2026-01-01T00:00:00Z",
+  "source_os": "windows",
+  "tool_version": "0.1.0",
+  "adapter": {
+    "mac": "AA:BB:CC:DD:EE:FF",
+    "name": "Fake Adapter"
+  },
+  "devices": [
+    {
+      "mac": "11:22:33:44:55:66",
+      "name": "Fake Classic Keyboard",
+      "kind": "classic",
+      "address_type": "public",
+      "alias_macs": [],
+      "paired_at": "2026-01-01T00:00:00Z",
+      "classic": {
+        "link_key": "00112233445566778899AABBCCDDEEFF",
+        "key_type": 4,
+        "pin_length": 0
+      },
+      "ble": null,
+      "extra": {}
+    },
+    {
+      "mac": "11:22:33:44:55:67",
+      "name": "Fake BLE Mouse",
+      "kind": "ble",
+      "address_type": "public",
+      "alias_macs": ["11:22:33:44:55:68"],
+      "paired_at": "2026-01-01T00:00:00Z",
+      "classic": null,
+      "ble": {
+        "ltk": "FFEEDDCCBBAA99887766554433221100",
+        "irk": "0F1E2D3C4B5A69788796A5B4C3D2E1F0",
+        "csrk": null,
+        "ediv": 0,
+        "erand": "0000000000000000",
+        "enc_size": 16,
+        "authenticated": false
+      },
+      "extra": {
+        "note": "all values in this file are fake"
+      }
+    }
+  ],
+  "integrity": {
+    "algorithm": "sha256",
+    "payload_digest": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "notes": "fake fixture for tests; digest is a placeholder and is not verified"
+}

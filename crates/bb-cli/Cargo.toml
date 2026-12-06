@@ -1,0 +1,22 @@
+[package]
+name = "bb-cli"
+description = "BlueBridge 薄命令行：仅用于测试与调试"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "bluebridge-cli"
+path = "src/main.rs"
+
+[dependencies]
+bb-core = { workspace = true }
+bb-bluez = { workspace = true }
+bb-windows = { workspace = true }
+bb-helper = { workspace = true }
+
+[lints]
+workspace = true

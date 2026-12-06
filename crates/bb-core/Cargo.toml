@@ -1,0 +1,21 @@
+[package]
+name = "bb-core"
+description = "BlueBridge 平台无关核心：数据模型、密钥格式转换、导出文件格式与加密"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+# 数据模型与导出文件的序列化（M2）
+serde = { workspace = true }
+serde_json = { workspace = true }
+# 库错误类型（M2）
+thiserror = { workspace = true }
+# 密钥内存擦除与 Debug 脱敏的基础（M2）
+zeroize = { workspace = true }
+
+[lints]
+workspace = true

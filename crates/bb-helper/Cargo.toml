@@ -1,0 +1,20 @@
+[package]
+name = "bb-helper"
+description = "BlueBridge 特权帮助程序：最小接口的系统蓝牙密钥读写"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+bb-core = { workspace = true }
+bb-bluez = { workspace = true }
+bb-windows = { workspace = true }
+# 帮助程序与 GUI 之间通过管道交换结构化请求/响应，密钥不落盘。
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true
