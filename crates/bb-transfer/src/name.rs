@@ -78,10 +78,10 @@ pub fn validate_name(name: &str) -> Result<()> {
         return Err(Error::BadName(name.to_string()));
     }
 
-    if let Some(counter) = parts.next() {
-        if counter.is_empty() || !counter.chars().all(|c| c.is_ascii_digit()) {
-            return Err(Error::BadName(name.to_string()));
-        }
+    if let Some(counter) = parts.next()
+        && (counter.is_empty() || !counter.chars().all(|c| c.is_ascii_digit()))
+    {
+        return Err(Error::BadName(name.to_string()));
     }
     if parts.next().is_some() {
         return Err(Error::BadName(name.to_string()));

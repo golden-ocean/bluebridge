@@ -137,19 +137,17 @@ pub fn list_backups(device_dir: &Path) -> Result<Vec<Backup>> {
         if !path.is_file() {
             continue;
         }
-        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
-            continue;
-        };
-        let Some(label) = name
-            .strip_prefix(prefix.as_str())
+        // 先取出标签（借用 path），再把 path 移入结构体。
+        let Some(label) = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .and_then(|name| name.strip_prefix(prefix.as_str()))
             .and_then(|rest| rest.strip_suffix(BACKUP_SUFFIX))
+            .map(str::to_string)
         else {
             continue;
         };
-        out.push(Backup {
-            path,
-            label: label.to_string(),
-        });
+        out.push(Backup { path, label });
     }
     out.sort_by(|left, right| left.label.cmp(&right.label));
     Ok(out)

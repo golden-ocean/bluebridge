@@ -186,14 +186,16 @@ impl ManualFileTransport {
         if !parent.is_dir() {
             return Err(Error::DirNotUsable(parent.to_path_buf()));
         }
-        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+        // 先取出文件名并校验（借用 path），再把 path 移入结构体。
+        let Some(name) = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .map(str::to_string)
+        else {
             return Err(Error::BadName(path.display().to_string()));
         };
-        validate_name(name)?;
-        Ok(Self {
-            path,
-            name: name.to_string(),
-        })
+        validate_name(&name)?;
+        Ok(Self { path, name })
     }
 
     /// 文件路径。

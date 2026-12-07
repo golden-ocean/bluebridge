@@ -168,20 +168,33 @@ impl HelperResponse {
     }
 
     /// 失败响应。
+    ///
+    /// 注意：`ok` 必须显式置为 `false`——不能依赖 `..Self::ok()` 展开，
+    /// 否则会继承 `ok: true`，让调用方误以为失败的操作成功了。
     pub fn failure(message: &str) -> Self {
         Self {
+            protocol: crate::PROTOCOL_VERSION,
+            ok: false,
             error: Some(message.to_string()),
-            ..Self::ok()
+            inspection: None,
+            devices: None,
+            summary: None,
+            structure: None,
+            message: None,
         }
     }
 
     /// 带上写入汇总（`ok` 取决于汇总里是否记录了失败）。
     pub fn with_summary(summary: WriteSummary, error: Option<String>) -> Self {
         Self {
+            protocol: crate::PROTOCOL_VERSION,
             ok: error.is_none(),
             error,
+            inspection: None,
+            devices: None,
             summary: Some(summary),
-            ..Self::ok()
+            structure: None,
+            message: None,
         }
     }
 }

@@ -52,7 +52,7 @@ pub fn is_supported() -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{FakeRegistry, is_supported};
+    use super::{FakeRegistry, RegistryReader, is_supported};
 
     #[test]
     fn support_flag_matches_target() {

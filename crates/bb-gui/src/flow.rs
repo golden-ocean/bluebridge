@@ -107,6 +107,26 @@ pub struct Wizard {
     error: Option<String>,
 }
 
+// 手写 `Debug`：`devices` 与 `source_export` 含密钥，绝不能自动派生。
+// 只输出步骤、所选设备数量与错误信息。
+impl std::fmt::Debug for Wizard {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Wizard")
+            .field("language", &self.language)
+            .field("step", &self.step)
+            .field("adapter", &self.adapter)
+            .field("direction", &self.direction)
+            .field("device_count", &self.devices.len())
+            .field("selected_count", &self.selected.len())
+            .field("has_source_export", &self.source_export.is_some())
+            .field("has_preview", &self.preview.is_some())
+            .field("has_result", &self.result.is_some())
+            .field("error", &self.error)
+            .finish_non_exhaustive()
+    }
+}
+
 impl Wizard {
     /// 新建向导（停在环境检查）。
     pub fn new(language: Language) -> Self {

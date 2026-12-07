@@ -312,11 +312,13 @@ pub fn decode_multi_sz(bytes: &[u8]) -> Result<Vec<String>> {
 
 /// 把字节切成 UTF-16 码元；长度必须为偶数。
 fn utf16_units(bytes: &[u8]) -> Result<Vec<u16>> {
-    if bytes.len() % 2 != 0 {
+    if !bytes.len().is_multiple_of(2) {
         return Err(Error::BadUtf16);
     }
     Ok(bytes
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
         .collect())
 }

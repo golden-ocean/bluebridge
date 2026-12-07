@@ -97,7 +97,6 @@ impl Timestamp {
     pub fn to_rfc3339(&self) -> Result<String> {
         // clone 后按值格式化，避免依赖 OffsetDateTime 是否实现 Copy。
         self.0
-            .clone()
             .format(&Rfc3339)
             .map_err(|err| Error::Timestamp(err.to_string()))
     }
@@ -288,23 +287,22 @@ impl ExportFile {
 
             check_text("device.name", device.name.as_deref())?;
 
-            if let Some(classic) = &device.classic {
-                if let Some(pin_length) = classic.pin_length {
-                    if pin_length > MAX_KEY_SIZE {
-                        return Err(Error::OutOfRange {
-                            field: "classic.pin_length",
-                            value: pin_length.to_string(),
-                        });
-                    }
-                }
+            if let Some(classic) = &device.classic
+                && let Some(pin_length) = classic.pin_length
+                && pin_length > MAX_KEY_SIZE
+            {
+                return Err(Error::OutOfRange {
+                    field: "classic.pin_length",
+                    value: pin_length.to_string(),
+                });
             }
-            if let Some(ble) = &device.ble {
-                if ble.enc_size > MAX_KEY_SIZE {
-                    return Err(Error::OutOfRange {
-                        field: "ble.enc_size",
-                        value: ble.enc_size.to_string(),
-                    });
-                }
+            if let Some(ble) = &device.ble
+                && ble.enc_size > MAX_KEY_SIZE
+            {
+                return Err(Error::OutOfRange {
+                    field: "ble.enc_size",
+                    value: ble.enc_size.to_string(),
+                });
             }
 
             // 类型标记必须与实际携带的密钥一致，避免导入后写入错误的节。

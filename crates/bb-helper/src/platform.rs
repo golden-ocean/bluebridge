@@ -13,6 +13,9 @@
 use crate::protocol::WriteSummary;
 
 /// 一次写入 / 预览的结果：汇总 + 可选错误。
+///
+/// `Debug` 可安全派生：`WriteSummary` 只含位置、名称与变更类型，不含任何值。
+#[derive(Debug)]
 pub struct WriteOutcome {
     /// 汇总（即使失败也包含已完成部分）。
     pub summary: WriteSummary,

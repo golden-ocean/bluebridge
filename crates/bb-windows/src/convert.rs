@@ -355,18 +355,18 @@ pub fn read_devices<R: RegistryReader>(
         };
         let path = join_key(&adapter_key, &subkey);
 
-        if layout.classic_storage == ClassicStorage::SubkeyWithValue {
-            if let Some(value) = registry.read_value(&path, &layout.classic_value_name)? {
-                let bytes = fixed_bytes::<16>(&value, &path, &layout.classic_value_name)?;
-                classic.insert(
-                    mac,
-                    ClassicKeys {
-                        link_key: LinkKey::from_bytes(*bytes),
-                        key_type: None,
-                        pin_length: None,
-                    },
-                );
-            }
+        if layout.classic_storage == ClassicStorage::SubkeyWithValue
+            && let Some(value) = registry.read_value(&path, &layout.classic_value_name)?
+        {
+            let bytes = fixed_bytes::<16>(&value, &path, &layout.classic_value_name)?;
+            classic.insert(
+                mac,
+                ClassicKeys {
+                    link_key: LinkKey::from_bytes(*bytes),
+                    key_type: None,
+                    pin_length: None,
+                },
+            );
         }
 
         if let Some(entry) = read_ble(registry, layout, &path, policy)? {

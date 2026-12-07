@@ -51,6 +51,17 @@ pub struct LoadedExport {
     pub fingerprint: Fingerprint,
 }
 
+// 手写 `Debug`：`ExportFile` 内含密钥，虽然密钥类型自身的 `Debug` 已脱敏，
+// 但这里连"有哪些设备 / 多少台"都不必暴露，只给出指纹即可。
+impl std::fmt::Debug for LoadedExport {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("LoadedExport")
+            .field("fingerprint", &self.fingerprint)
+            .finish_non_exhaustive()
+    }
+}
+
 /// 向导依赖的外部能力。
 pub trait Backend {
     /// 只读环境检视。
@@ -169,6 +180,16 @@ impl HelperClient for SubprocessHelper {
 /// 真实后端：帮助程序 + 共享分区传输。
 pub struct HelperBackend {
     helper: Box<dyn HelperClient>,
+}
+
+// 手写 `Debug`：`HelperClient` 是 trait 对象，且其实现持有可执行文件路径等
+// 环境信息，不适合自动派生。
+impl std::fmt::Debug for HelperBackend {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("HelperBackend")
+            .finish_non_exhaustive()
+    }
 }
 
 impl HelperBackend {
@@ -429,7 +450,12 @@ mod tests {
             .save_export(temp.path(), &export, None)
             .expect("写入");
         let mut text = fs::read_to_string(&stored.path).expect("读取");
-        text.push(' ');
+        // 语义篡改：把导出方标识改掉。摘要按规范化 JSON 计算，
+        // 因此仅改动空白（如追加空格）不会被判为篡改——那是设计如此，
+        // 摘要的职责是发现内容变化，不是逐字节认证。
+        let needle = "\"0.1.0-test\"";
+        assert!(text.contains(needle), "样例必须包含 {needle}，实际：{text}");
+        text = text.replacen(needle, "\"0.1.0-tampered\"", 1);
         fs::write(&stored.path, text).expect("写回");
         assert!(backend.load_export(&stored.path, None).is_err());
     }

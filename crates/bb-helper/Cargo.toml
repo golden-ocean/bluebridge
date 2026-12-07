@@ -12,6 +12,8 @@ publish.workspace = true
 bb-core = { workspace = true }
 bb-bluez = { workspace = true }
 bb-windows = { workspace = true }
+# 库 crate 的错误类型（约定：库用 thiserror，应用用 anyhow）。
+thiserror = { workspace = true }
 # 帮助程序与 GUI 之间通过管道交换结构化请求/响应，密钥不落盘。
 serde = { workspace = true }
 serde_json = { workspace = true }

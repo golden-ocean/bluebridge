@@ -52,7 +52,7 @@ pub fn decode_array<const N: usize>(text: &str) -> Result<[u8; N]> {
         });
     }
     let mut out = [0u8; N];
-    for (index, chunk) in bytes.chunks_exact(2).enumerate() {
+    for (index, chunk) in bytes.as_chunks::<2>().0.iter().enumerate() {
         match hex_pair(chunk[0], chunk[1]) {
             Some(byte) => out[index] = byte,
             None => {
@@ -68,13 +68,13 @@ pub fn decode_array<const N: usize>(text: &str) -> Result<[u8; N]> {
 /// 解码为变长字节序列（仅用于非密钥数据）。
 pub fn decode_strict(text: &str) -> Result<Vec<u8>> {
     let bytes = text.as_bytes();
-    if bytes.len() % 2 != 0 {
+    if !bytes.len().is_multiple_of(2) {
         return Err(Error::HexOddLength {
             actual: bytes.len(),
         });
     }
     let mut out = Vec::with_capacity(bytes.len() / 2);
-    for chunk in bytes.chunks_exact(2) {
+    for chunk in bytes.as_chunks::<2>().0 {
         match hex_pair(chunk[0], chunk[1]) {
             Some(byte) => out.push(byte),
             None => return Err(Error::HexChar),

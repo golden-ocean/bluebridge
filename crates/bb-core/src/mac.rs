@@ -32,8 +32,8 @@ impl Mac {
         match bytes.len() {
             // 无分隔符形式：12 个十六进制字符
             12 => {
-                for (slot, chunk) in out.iter_mut().zip(bytes.chunks_exact(2)) {
-                    *slot = hex_pair(chunk[0], chunk[1]).ok_or(Error::MacFormat)?;
+                for (slot, pair) in out.iter_mut().zip(bytes.as_chunks::<2>().0) {
+                    *slot = hex_pair(pair[0], pair[1]).ok_or(Error::MacFormat)?;
                 }
             }
             // 带分隔符形式：分隔符必须位于固定位置，且只能是 ':' 或 '-'
@@ -49,8 +49,8 @@ impl Mac {
                     .copied()
                     .filter(|byte| *byte != b':' && *byte != b'-')
                     .collect();
-                for (slot, chunk) in out.iter_mut().zip(stripped.chunks_exact(2)) {
-                    *slot = hex_pair(chunk[0], chunk[1]).ok_or(Error::MacFormat)?;
+                for (slot, pair) in out.iter_mut().zip(stripped.as_chunks::<2>().0) {
+                    *slot = hex_pair(pair[0], pair[1]).ok_or(Error::MacFormat)?;
                 }
             }
             _ => return Err(Error::MacFormat),
@@ -69,7 +69,7 @@ impl Mac {
     pub fn to_colon_upper(&self) -> String {
         let hex = encode_upper(&self.0);
         let mut out = String::with_capacity(17);
-        for (index, pair) in hex.as_bytes().chunks_exact(2).enumerate() {
+        for (index, pair) in hex.as_bytes().as_chunks::<2>().0.iter().enumerate() {
             if index > 0 {
                 out.push(':');
             }

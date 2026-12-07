@@ -217,10 +217,10 @@ impl InfoDoc {
                 value,
                 ..
             } = line
+                && line_section == section
+                && line_key == key
             {
-                if line_section == section && line_key == key {
-                    return Some(value.as_str());
-                }
+                return Some(value.as_str());
             }
         }
         None
@@ -237,10 +237,10 @@ impl InfoDoc {
     pub fn sections(&self) -> Vec<&str> {
         let mut out: Vec<&str> = Vec::new();
         for line in &self.lines {
-            if let Line::Section { name, .. } = line {
-                if !out.contains(&name.as_str()) {
-                    out.push(name.as_str());
-                }
+            if let Line::Section { name, .. } = line
+                && !out.contains(&name.as_str())
+            {
+                out.push(name.as_str());
             }
         }
         out
@@ -255,10 +255,9 @@ impl InfoDoc {
                 key,
                 ..
             } = line
+                && line_section == section
             {
-                if line_section == section {
-                    out.push(key.as_str());
-                }
+                out.push(key.as_str());
             }
         }
         out
@@ -279,16 +278,16 @@ impl InfoDoc {
                 text,
                 ..
             } = line
+                && line_section.as_str() == section
+                && line_key.as_str() == key
             {
-                if line_section.as_str() == section && line_key.as_str() == key {
-                    // 旧值可能是密钥：先擦除再写入，避免旧内容残留在堆上。
-                    slot.zeroize();
-                    slot.push_str(value);
-                    text.zeroize();
-                    *text = format!("{key}={value}");
-                    updated = true;
-                    break;
-                }
+                // 旧值可能是密钥：先擦除再写入，避免旧内容残留在堆上。
+                slot.zeroize();
+                slot.push_str(value);
+                text.zeroize();
+                *text = format!("{key}={value}");
+                updated = true;
+                break;
             }
         }
         if updated {
@@ -299,11 +298,11 @@ impl InfoDoc {
         // 2) 节已存在：插到该节最后一个条目之后（没有条目则紧跟节头）。
         let mut header_index: Option<usize> = None;
         for (index, line) in self.lines.iter().enumerate() {
-            if let Line::Section { name, .. } = line {
-                if name.as_str() == section {
-                    header_index = Some(index);
-                    break;
-                }
+            if let Line::Section { name, .. } = line
+                && name.as_str() == section
+            {
+                header_index = Some(index);
+                break;
             }
         }
 
@@ -318,8 +317,9 @@ impl InfoDoc {
                         ..
                     } if line_section.as_str() == section => insert_at = index + 1,
                     Line::Section { .. } => break,
-                    // 空行与注释不打断节：插入点保持在最后一个条目之后。
-                    Line::Raw { .. } => {}
+                    // 空行、注释与"其他节的条目"都不打断当前节：
+                    // 插入点保持在最后一个属于本节的条目之后。
+                    Line::Raw { .. } | Line::Entry { .. } => {}
                 }
             }
             self.lines.insert(
@@ -333,12 +333,11 @@ impl InfoDoc {
                 },
             );
             // 若被插入位置的前一行原本是文件末尾且没有换行，补上换行。
-            if insert_at > 0 {
-                if let Some(previous) = self.lines.get_mut(insert_at - 1) {
-                    if previous.eol() == Eol::None {
-                        previous.set_eol(new_eol);
-                    }
-                }
+            if insert_at > 0
+                && let Some(previous) = self.lines.get_mut(insert_at - 1)
+                && previous.eol() == Eol::None
+            {
+                previous.set_eol(new_eol);
             }
             self.modified = true;
             return SetOutcome::Inserted;
@@ -415,10 +414,10 @@ impl InfoDoc {
     /// 追加新行之前，确保最后一行有行结束符。
     fn fix_trailing_eol(&mut self) {
         let style = self.style.for_new_line();
-        if let Some(last) = self.lines.last_mut() {
-            if last.eol() == Eol::None {
-                last.set_eol(style);
-            }
+        if let Some(last) = self.lines.last_mut()
+            && last.eol() == Eol::None
+        {
+            last.set_eol(style);
         }
     }
 }
@@ -457,13 +456,7 @@ impl fmt::Debug for InfoDoc {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut entries: Vec<(&str, &str)> = Vec::new();
         for line in &self.lines {
-            if let Line::Entry {
-                section,
-                key,
-                value: _,
-                ..
-            } = line
-            {
+            if let Line::Entry { section, key, .. } = line {
                 entries.push((section.as_str(), key.as_str()));
             }
         }
@@ -646,7 +639,33 @@ Vendor=0x1234\n";
         assert!(link_key < pin && pin < next_section, "新键必须落在本节内");
         // 未知节与无法解析的行必须原样保留。
         assert!(text.contains("no-equals-sign-line"));
-        assert!(text.contains("  SpacedKey  =  value with spaces  "));
+        // 注意：Rust 字符串字面量的 `\` 续行会吞掉下一行的前导空白，
+        // 因此样例里这行实际没有前导空格；前导空白的保留由
+        // `roundtrip_preserves_leading_whitespace` 单独验证。
+        assert!(
+            text.contains("SpacedKey  =  value with spaces  "),
+            "实际输出：\n{text}"
+        );
+    }
+
+    #[test]
+    fn roundtrip_preserves_leading_whitespace() {
+        // 显式写出前导空格（不使用 `\` 续行，避免被吞掉）。
+        let sample = concat!(
+            "[UnknownFutureSection]\n",
+            "  LeadingSpaces=kept\n",
+            "\tTabbed=kept\n",
+            "   \n",
+            "  # 缩进注释\n",
+        );
+        let doc = InfoDoc::parse(sample);
+        assert_eq!(doc.to_text(), sample, "前导空白必须逐字节保留");
+        // 缩进条目仍可被读取（键名与值会去掉两侧空白）。
+        assert_eq!(
+            doc.get("UnknownFutureSection", "LeadingSpaces"),
+            Some("kept")
+        );
+        assert_eq!(doc.get("UnknownFutureSection", "Tabbed"), Some("kept"));
     }
 
     #[test]
