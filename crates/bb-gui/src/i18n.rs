@@ -124,6 +124,14 @@ pub enum Msg {
     MappingDriftCandidates,
     /// 地址映射：加入失败。
     MappingInvalid,
+    /// 地址映射：输入框标签（文件里的地址）。
+    MappingFrom,
+    /// 地址映射：输入框标签（本机地址）。
+    MappingTo,
+    /// 地址映射：加入按钮。
+    MappingAdd,
+    /// 地址映射：移除按钮。
+    MappingRemove,
     /// 指纹探测：标题。
     ProbeTitle,
     /// 指纹探测：说明。
@@ -138,7 +146,7 @@ pub enum Msg {
 
 impl Msg {
     /// 全部条目（测试用：保证每条在每种语言下都有文案）。
-    pub const ALL: [Msg; 48] = [
+    pub const ALL: [Msg; 52] = [
         Msg::AppTitle,
         Msg::StepEnvCheck,
         Msg::StepDirection,
@@ -182,6 +190,10 @@ impl Msg {
         Msg::MappingNone,
         Msg::MappingDriftCandidates,
         Msg::MappingInvalid,
+        Msg::MappingFrom,
+        Msg::MappingTo,
+        Msg::MappingAdd,
+        Msg::MappingRemove,
         Msg::ProbeTitle,
         Msg::ProbeHint,
         Msg::ProbeNone,
@@ -268,6 +280,10 @@ fn english(msg: Msg) -> &'static str {
             "Possible drift candidates (unverified, review before adding):"
         }
         Msg::MappingInvalid => "That mapping is not valid.",
+        Msg::MappingFrom => "file address",
+        Msg::MappingTo => "local address",
+        Msg::MappingAdd => "Add mapping",
+        Msg::MappingRemove => "Remove",
         Msg::ProbeTitle => "Key fingerprints",
         Msg::ProbeHint => {
             "Fingerprints are irreversible and contain no key material. Run this on both systems and compare the values to decide the byte-order policy."
@@ -330,6 +346,10 @@ fn chinese(msg: Msg) -> &'static str {
         Msg::MappingNone => "当前没有设置地址映射。",
         Msg::MappingDriftCandidates => "可能的漂移候选（未经真机验证，请自行核对后再添加）：",
         Msg::MappingInvalid => "该映射不合法。",
+        Msg::MappingFrom => "文件地址",
+        Msg::MappingTo => "本机地址",
+        Msg::MappingAdd => "添加映射",
+        Msg::MappingRemove => "移除",
         Msg::ProbeTitle => "密钥指纹",
         Msg::ProbeHint => {
             "指纹不可逆，不含任何密钥内容。请在两个系统上各运行一次，逐行比对数值以确定字节序策略。"

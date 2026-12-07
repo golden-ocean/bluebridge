@@ -1,5 +1,5 @@
 # BlueBridge 工作区清单
-# 阶段：M7（反向链路、BLE 完整、手动地址映射、密钥指纹探测）
+# 阶段：M8（发布物料：README 中英、docs/compat.md、release 工作流、CHANGELOG）
 
 [workspace]
 resolver = "3"

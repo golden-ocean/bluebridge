@@ -7,8 +7,18 @@
 //! - 后端调用（可能拉起特权帮助程序）在 UI 线程同步执行——
 //!   本工具是单次向导，交互简单，不引入异步运行时。
 //!
-//! ⚠️ 本文件的 eframe / egui API 依据 docs.rs 上 0.38 的文档编写，
-//! **尚未在真机编译验证**（当前开发环境无法解压依赖）。
+//! ⚠️ 本文件的 eframe / egui API **尚未在真机编译验证**（当前开发环境无法解压 `eframe` 依赖）。
+//! 但用到的每个签名都已对照 egui 仓库 `0.38.0` 标签的源码逐个核实：
+//! - `eframe::App` 只有 `ui(&mut self, &mut egui::Ui, &mut Frame)` 是必需方法（`epi.rs`）；
+//! - `AppCreator = Box<dyn FnOnce(&CreationContext<'_>) -> Result<Box<dyn App>, DynError>>`；
+//! - `eframe::run_native(&str, NativeOptions, AppCreator) -> Result`；
+//! - `CentralPanel::show(self, &mut Ui, impl FnOnce(&mut Ui) -> R)`；
+//! - `FontData::from_owned(Vec<u8>)`、`FontDefinitions { font_data: BTreeMap<String, Arc<FontData>>,
+//!   families: BTreeMap<FontFamily, Vec<String>> }`、`FontDefinitions::default()`、
+//!   `Context::set_fonts(FontDefinitions)`；
+//! - `egui` 重导出了 `FontData` / `FontDefinitions` / `FontFamily`；
+//! - `Ui::button` 带 `#[must_use]`，因此本文件每次调用都接 `.clicked()`。
+//!
 //! 若编译报错，修正点应集中在本文件，不影响 `bb-gui` 的状态机与后端抽象。
 
 use std::path::PathBuf;
@@ -33,6 +43,10 @@ pub struct BlueBridgeApp {
     import_path: Option<PathBuf>,
     /// 口令（可选，用于加密导出文件）。
     passphrase: String,
+    /// 地址映射输入：导出文件里的地址。
+    mapping_from: String,
+    /// 地址映射输入：本机实际地址。
+    mapping_to: String,
     /// 最近一次操作的状态行。
     status: String,
     /// 界面语言。
@@ -59,6 +73,8 @@ impl BlueBridgeApp {
             shared_dir: None,
             import_path: None,
             passphrase: String::new(),
+            mapping_from: String::new(),
+            mapping_to: String::new(),
             status: String::new(),
             language: Language::English,
         }
@@ -234,6 +250,135 @@ impl BlueBridgeApp {
         {
             let result = self.wizard.confirm();
             self.report(result);
+        }
+
+        self.render_tools(ui);
+    }
+
+    /// 辅助面板：手动地址映射（仅导入方向）与密钥指纹（两个方向都可用）。
+    ///
+    /// 只使用本文件其他位置已经在用的 egui API（heading / label / button /
+    /// text_edit_singleline / horizontal / separator），不引入新的 API 面，
+    /// 以降低"未在真机编译验证"的风险。
+    fn render_tools(&mut self, ui: &mut egui::Ui) {
+        ui.separator();
+
+        if self.wizard.direction() == Some(Direction::Import) {
+            ui.heading(self.t(Msg::MappingTitle));
+            ui.label(self.t(Msg::MappingHint));
+
+            ui.horizontal(|ui| {
+                ui.label(self.t(Msg::MappingFrom));
+                ui.text_edit_singleline(&mut self.mapping_from);
+                ui.label(self.t(Msg::MappingTo));
+                ui.text_edit_singleline(&mut self.mapping_to);
+                if ui.button(self.t(Msg::MappingAdd)).clicked() {
+                    self.add_mapping_from_inputs();
+                }
+            });
+
+            // 先收集成自有数据，避免在遍历时同时可变借用向导。
+            let entries: Vec<(bb_core::Mac, bb_core::Mac)> = self
+                .wizard
+                .mapping()
+                .iter()
+                .map(|(from, to)| (*from, *to))
+                .collect();
+            if entries.is_empty() {
+                ui.label(self.t(Msg::MappingNone));
+            } else {
+                for (from, to) in entries {
+                    ui.horizontal(|ui| {
+                        ui.label(format!("{from} -> {to}"));
+                        if ui.button(self.t(Msg::MappingRemove)).clicked() {
+                            self.wizard.remove_mapping(&from);
+                        }
+                    });
+                }
+            }
+
+            // 漂移候选只供人工判断，绝不自动采用（docs/formats.md V8 未验证）。
+            let devices: Vec<bb_core::Mac> = self
+                .wizard
+                .devices()
+                .iter()
+                .map(|device| device.mac)
+                .collect();
+            if !devices.is_empty() {
+                ui.label(self.t(Msg::MappingDriftCandidates));
+                for mac in devices {
+                    let candidates: Vec<String> = self
+                        .wizard
+                        .drift_candidates(&mac)
+                        .iter()
+                        .map(|candidate| candidate.to_string())
+                        .collect();
+                    ui.label(format!("  {mac} -> {}", candidates.join(", ")));
+                }
+            }
+            ui.separator();
+        }
+
+        ui.heading(self.t(Msg::ProbeTitle));
+        ui.label(self.t(Msg::ProbeHint));
+        if ui.button(self.t(Msg::ProbeRun)).clicked() {
+            let result = self.wizard.run_probe(&mut self.backend);
+            self.report(result);
+        }
+
+        let rows: Vec<(String, String, String, String)> = match self.wizard.probe() {
+            Some(probes) => probes
+                .iter()
+                .flat_map(|probe| {
+                    probe.fingerprints.iter().map(move |print| {
+                        (
+                            probe.mac.to_string(),
+                            print.field.clone(),
+                            print.interpretation.clone(),
+                            print.value.clone(),
+                        )
+                    })
+                })
+                .collect(),
+            None => Vec::new(),
+        };
+        if self.wizard.probe().is_some() && rows.is_empty() {
+            ui.label(self.t(Msg::ProbeNone));
+        }
+        for (mac, field, interpretation, value) in rows {
+            ui.label(format!("{mac}  {field:<10} {interpretation:<13} {value}"));
+        }
+        ui.label(self.t(Msg::ProbeSensitive));
+    }
+
+    /// 解析两个输入框并加入一条地址映射；失败时把原因写进状态行。
+    ///
+    /// 映射只能由用户显式给出：地址漂移规律未经真机验证，自动猜测会把密钥
+    /// 写到错误的设备上（docs/formats.md 3.9）。
+    fn add_mapping_from_inputs(&mut self) {
+        let from = match bb_core::Mac::parse(self.mapping_from.trim()) {
+            Ok(mac) => mac,
+            Err(error) => {
+                self.status = format!("{}：{error}", self.t(Msg::MappingInvalid));
+                return;
+            }
+        };
+        let to = match bb_core::Mac::parse(self.mapping_to.trim()) {
+            Ok(mac) => mac,
+            Err(error) => {
+                self.status = format!("{}：{error}", self.t(Msg::MappingInvalid));
+                return;
+            }
+        };
+        match self.wizard.add_mapping(from, to) {
+            Ok(()) => {
+                self.mapping_from.clear();
+                self.mapping_to.clear();
+                self.status.clear();
+            }
+            Err(error) => {
+                self.status = format!("{}：{error}", self.t(Msg::MappingInvalid));
+            }
         }
     }
 

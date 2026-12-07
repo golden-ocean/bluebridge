@@ -1,0 +1,216 @@
+# 发布工作流：构建 release 二进制、收集第三方许可证、创建草稿 Release
+#
+# 触发方式：
+#   - 推送 `v*` 标签：完整流程（检查 → 构建 → 草稿 Release）。
+#   - 手动触发（workflow_dispatch）：只做检查与构建，用于发布前演练。
+#
+# 约定：
+#   - Release 一律创建为**草稿**，必须由人复核后再发布。
+#     本项目尚未在真机验证（见 docs/compat.md），自动直接发布不合适。
+#   - 不发布到 crates.io（工作区 `publish = false`）。
+#   - 压缩包内附 `third-party-licenses/`：egui 内嵌字体的许可证为
+#     `(MIT OR Apache-2.0) AND OFL-1.1 AND Ubuntu-font-1.0`，分发二进制必须保留其许可证文本。
+#   - 工具链由仓库内的 rust-toolchain.toml 锁定，此处不额外安装，避免与锁定版本不一致。
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+# 默认最小权限；只有创建 Release 的那个 job 需要写权限（见 release job）。
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: check (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: rustup show
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Clippy (deny warnings)
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Tests
+        run: cargo test --workspace --locked
+
+  build:
+    name: build (${{ matrix.target }})
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            archive: tar.gz
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            archive: zip
+    runs-on: ${{ matrix.os }}
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: rustup show
+
+      - name: Install system libraries (Linux)
+        # eframe / winit / wgpu 在 Linux 上构建与运行所需的常规库。
+        # 若某个库在 runner 镜像里已存在，apt 会直接跳过。
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
+            libxkbcommon-dev libwayland-dev \
+            libgl1-mesa-dev libegl1-mesa-dev
+
+      - name: Build release binaries
+        run: cargo build --release --locked -p bb-gui -p bb-cli
+
+      - name: Collect third-party license texts
+        # 用 cargo vendor 把依赖源码落到本地，再把每个 crate 的许可证文件拷出来。
+        # 这样许可证文本来自实际使用的版本，而不是手抄。
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo vendor --locked vendor-dir > /dev/null
+          mkdir -p third-party-licenses
+          find vendor-dir -maxdepth 2 -type f \
+            \( -iname 'LICENSE*' -o -iname 'COPYING*' -o -iname 'NOTICE*' \) -print0 |
+            while IFS= read -r -d '' file; do
+              crate="$(basename "$(dirname "$file")")"
+              cp "$file" "third-party-licenses/${crate}-$(basename "$file")"
+            done
+          rm -rf vendor-dir
+          echo "收集到 $(ls -1 third-party-licenses | wc -l) 个许可证文件"
+
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          dir="bluebridge-${TAG}-${{ matrix.target }}"
+          mkdir -p "$dir"
+          cp target/release/bluebridge target/release/bluebridge-cli "$dir/"
+          cp LICENSE README.md README.zh-CN.md "$dir/"
+          cp -r third-party-licenses "$dir/"
+          tar -czf "${dir}.tar.gz" "$dir"
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = "bluebridge-$env:TAG-${{ matrix.target }}"
+          New-Item -ItemType Directory -Path $dir | Out-Null
+          Copy-Item target\release\bluebridge.exe, target\release\bluebridge-cli.exe -Destination $dir
+          Copy-Item LICENSE, README.md, README.zh-CN.md -Destination $dir
+          Copy-Item third-party-licenses -Destination $dir -Recurse
+          Compress-Archive -Path $dir -DestinationPath "$dir.zip"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bluebridge-${{ matrix.target }}
+          path: bluebridge-*.${{ matrix.archive }}
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: draft release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    # 手动触发时只演练构建，不创建 Release。
+    if: startsWith(github.ref, 'refs/tags/')
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Compute checksums
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum ./*.tar.gz ./*.zip > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Compose release notes
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          # 优先取 CHANGELOG 中该版本的段落；找不到就退回 [Unreleased]。
+          awk -v ver="$version" '
+            $0 ~ "^## \\[" ver "\\]" { flag = 1; print; next }
+            flag && /^## \[/ { exit }
+            flag { print }
+          ' CHANGELOG.md > changelog-section.md
+          if [ ! -s changelog-section.md ]; then
+            awk '
+              /^## \[Unreleased\]/ { flag = 1; next }
+              flag && /^## \[/ { exit }
+              flag { print }
+            ' CHANGELOG.md > changelog-section.md
+          fi
+
+          {
+            echo "## BlueBridge ${TAG}"
+            echo
+            echo "> **警告：本版本尚未在真机验证。**"
+            echo "> Windows 侧提权（UAC）与管道 IPC 尚未实现，Windows 端无法通过 GUI 读写 BTHPORT。"
+            echo "> 兼容性结论请以 \`docs/compat.md\` 为准；未验证项见 \`docs/formats.md\` 第 6 节（V1–V12）。"
+            echo
+            echo "### 校验"
+            echo
+            echo '```bash'
+            echo 'sha256sum --check SHA256SUMS'
+            echo '```'
+            echo
+            echo "### 第三方许可证"
+            echo
+            echo "压缩包内的 \`third-party-licenses/\` 包含全部依赖的许可证文本。"
+            echo "其中 egui 内嵌默认字体的许可证为 \`(MIT OR Apache-2.0) AND OFL-1.1 AND Ubuntu-font-1.0\`，"
+            echo "再分发时必须保留这些文件。"
+            echo
+            echo "### 变更记录"
+            echo
+            if [ -s changelog-section.md ]; then
+              cat changelog-section.md
+            else
+              echo "（CHANGELOG.md 中没有找到对应段落，请手动补充。）"
+            fi
+          } > notes.md
+          cat notes.md
+
+      - name: Create draft release
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" \
+            --draft \
+            --title "BlueBridge $TAG" \
+            --notes-file notes.md \
+            dist/*.tar.gz dist/*.zip dist/SHA256SUMS

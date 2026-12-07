@@ -290,7 +290,7 @@ HKLM\SYSTEM\CurrentControlSet\Services\BTHPORT\Parameters\Keys
 | 写盘 | 创建即 `0600`（Unix）+ 临时文件 + 原子重命名；`put` **不覆盖**已有文件，覆盖只能显式调用 `ManualFileTransport::replace` |
 | TOCTOU | 读到的内容附带指纹（长度 + SHA-256 + mtime）；"预览 → 执行"之间必须用 `ensure_unchanged` 复核，不一致即作废预览结果 |
 | helper 形态 | 同一个可执行文件的 `--helper` 子命令（Linux 由 `pkexec` 调起、Windows 由 UAC 提权）；一次请求、一次响应、随即退出，特权进程不常驻 |
-| helper 接口 | 只有 5 个操作：`inspect` / `read_state` / `write_state`（`dry_run` 时只读）/ `restore_backup` / `probe_structure`。请求与响应经 stdin / stdout 管道交换，**密钥不落盘** |
+| helper 接口 | 只有 6 个操作：`inspect` / `read_state` / `write_state`（`dry_run` 时只读）/ `restore_backup` / `probe_structure` / `probe_keys`（M7 新增，只返回指纹）。请求与响应经 stdin / stdout 管道交换，**密钥不落盘** |
 | 路径隔离 | 特权进程**不接受调用方传来的任何路径**：注册表键路径与 BlueZ 目录都由它按固定布局 + 已校验 MAC 自行构造 |
 | 校验 | `write_state` 必须先做结构校验 + 摘要校验，并确认适配器 MAC 与本机一致，否则拒绝 |
 | 策略 | 请求里的转换策略开启 `deny_unknown_fields`，避免"看起来设置了、实际被忽略" |

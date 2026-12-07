@@ -26,6 +26,10 @@
 | M7 | 反向同步与 BLE 完整：EDIV/ERand/IRK、地址漂移、irk-probe |
 | M8 | README（中英）、docs/compat.md、release 工作流、CHANGELOG |
 
+阶段状态：M0–M8 的代码与文档均已交付，但**全部真机行为仍未验证**（V1–V12）。
+后续工作以 `docs/compat.md` 的回填为主；回填结论必须同步修正 `docs/formats.md`
+与代码中的策略默认值。
+
 ## 已确认决策（不要再向 Ocean 确认）
 
 1. 许可：单一 MIT。
@@ -75,13 +79,12 @@
 | `thiserror` | 库 crate 的错误类型 | M1/M2 | MIT OR Apache-2.0 |
 | `zeroize` | 密钥内存擦除（仅用 `alloc` feature：手写 `Drop` + `ZeroizeOnDrop` 标记） | M1/M2 | MIT OR Apache-2.0 |
 | `age` | 口令加密（scrypt recipient）。`default-features = false, features = ["armor"]` | M2 | MIT OR Apache-2.0 |
-| `sha2` | 导出文件 payload 摘要（SHA-256） | M2 | MIT OR Apache-2.0 |
+| `sha2` | 导出文件 payload 摘要（M2）与密钥指纹（M7），均为 SHA-256 | M2/M7 | MIT OR Apache-2.0 |
 | `time` | RFC3339 时间戳解析与格式化（`formatting` + `parsing`） | M2 | MIT OR Apache-2.0 |
 | `proptest` | 十六进制 / MAC / 密钥的可逆性性质测试（dev 依赖） | M2 | MIT OR Apache-2.0 |
 | `tempfile` | 临时目录：bb-bluez 用它模拟 `/var/lib/bluetooth` 做写入 / 回滚 / dry-run 测试（dev 依赖） | M3 | MIT OR Apache-2.0 |
 | `winreg` | Windows 注册表访问（安全封装，不引入 `unsafe`）。仅 `bb-windows` 在 `cfg(windows)` 目标下引用 | M4 | MIT |
 | `anyhow` | 应用层错误（`bb-cli` / `bb-gui`） | M5 | MIT OR Apache-2.0 |
-| `sha2` | 导出文件 payload 摘要（M2）与密钥指纹（M7） | M2/M7 | MIT OR Apache-2.0 |
 | `eframe` | 图形界面（egui/eframe 0.38，默认 wgpu 后端，不依赖 WebView）。仅 `bb-gui` 引用 | M6 | MIT OR Apache-2.0 |
 
 关于 `eframe` 的许可证义务：egui 内嵌的默认字体（`epaint_default_fonts`）许可证为
@@ -94,6 +97,16 @@
 
 后续阶段计划引入（引入时必须补齐本表并跑 `cargo deny check`）：
 无（M6 已引入 eframe/eframe 0.38）。
+
+## 发布约定
+
+- Release 由 `.github/workflows/release.yml` 创建，且**一律为草稿**，必须人工复核后再发布。
+- 不发布到 crates.io（工作区 `publish = false`）。
+- 压缩包内必须包含 `third-party-licenses/`（工作流用 `cargo vendor` 收集每个依赖的许可证文件）。
+  egui 内嵌默认字体的许可证为 `(MIT OR Apache-2.0) AND OFL-1.1 AND Ubuntu-font-1.0`，
+  再分发时必须保留署名与许可证文本。
+- 发布说明必须包含"尚未真机验证"与"Windows 提权未实现"的警告，以及 `SHA256SUMS` 的校验方法。
+- 未完成 `docs/compat.md` 的真机验证前，不得发布正式版本。
 
 ## 不确定项的处理（重要）
 
