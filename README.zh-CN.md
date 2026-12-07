@@ -23,7 +23,7 @@
 | 数据模型、导出格式 v1、`age` 口令加密 | 已实现，有单元测试 |
 | BlueZ `info` 解析与写入、备份、原子写入、回滚、dry-run | 已实现，用临时目录测试 |
 | Windows 注册表抽象、转换、写入计划、回滚、dry-run | 已实现，通过 `FakeRegistry` 测试 |
-| Windows 真实注册表后端（`bb-windows/src/real.rs`，`winreg`） | 已在 Linux 上按 `x86_64-pc-windows-msvc` 目标完成类型检查与 clippy；链接与运行时行为仍需真机 Windows |
+| Windows 真实注册表后端（`bb-windows/src/real.rs`，`winreg`） | 已在 Linux 上完成类型检查、clippy，并交叉链接出 `.exe`；运行时行为仍需真机 Windows |
 | **Windows 提权（UAC）与 IPC** | **未实现。** 目前 Windows 侧无法通过 GUI 读写 `BTHPORT` |
 | 图形外壳（`bb-gui/src/view.rs`，`eframe` 0.38） | 已在 Linux 上编译、链接并通过 `clippy -D warnings`；**尚未在真机上运行** |
 | BLE 字节序（ERand / EDIV / IRK / CSRK） | **未验证** —— 由显式策略开关挡住；用 `bluebridge-cli probe` 判定 |
@@ -85,6 +85,27 @@ cargo build --release
 # 产出：target/release/bluebridge        （图形界面）
 #       target/release/bluebridge-cli    （命令行）
 ```
+
+### 在 Linux 上交叉编译 Windows 版本
+
+`cargo check` / `clippy` 不需要链接器，但产出 `.exe` 需要。装好 mingw-w64 后：
+
+```bash
+rustup target add x86_64-pc-windows-gnu
+CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc \
+RUSTFLAGS="-C target-feature=+crt-static" \
+cargo build --release --target x86_64-pc-windows-gnu -p bb-gui -p bb-cli
+```
+
+`+crt-static` 会把 mingw 运行库静态链接进去，产出的 `.exe` **只依赖 Windows 系统 DLL**，
+不需要额外携带 `libgcc_s_seh-1.dll` / `libwinpthread-1.dll`。产物未签名，首次运行会被 SmartScreen 拦截。
+
+### 在 UAC 提权实现之前如何在 Windows 上实测
+
+Windows 侧提权 + 命名管道 IPC 尚未实现，因此 GUI 默认启动时环境检查会直接失败。
+目前要跑通真实读写路径，请**以管理员身份**打开终端，然后运行
+`bluebridge.exe --no-elevation` —— 此时帮助程序以你当前的（已提权）权限运行。
+`bluebridge-cli.exe probe` 同理，需要在管理员终端里执行。
 
 开发检查（与 CI 一致）：
 

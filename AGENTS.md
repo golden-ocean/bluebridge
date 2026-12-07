@@ -120,6 +120,14 @@
   WSL2 同样可用（它就是 Linux）。只有"链接成 exe"和"运行时行为"才需要真机 Windows。
 - 交叉检查能抓到类型、借用、trait 实现、cfg 分支缺失等问题；**抓不到**链接错误、
   Windows API 的运行时语义、ACL / 权限问题。后者仍属 `docs/formats.md` 的待验证项。
+- 需要产出 `.exe` 时用 mingw-w64 交叉链接（`cargo check` 之外的额外一步）：
+  ```bash
+  CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc \
+  RUSTFLAGS="-C target-feature=+crt-static" \
+  cargo build --release --target x86_64-pc-windows-gnu -p bb-gui -p bb-cli
+  ```
+  `+crt-static` 必须加：否则产物会依赖 `libgcc_s_seh-1.dll` / `libwinpthread-1.dll`，
+  复制到 Windows 时容易漏掉。产物未签名，SmartScreen 会拦截。
 
 ## 不确定项的处理（重要）
 

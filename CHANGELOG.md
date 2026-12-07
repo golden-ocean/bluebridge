@@ -44,6 +44,9 @@
 - `bluebridge-cli` 的用法说明此前打印包名 `bb-cli`，改为 `CARGO_BIN_NAME`（`bluebridge-cli`）。
 - 工作区内部依赖此前只写 `path`，被 `cargo deny` 的 `wildcards = "deny"` 判为通配依赖；
   已为 5 个内部 crate 补上 `version = "0.1.0"`（`Cargo.lock` 不变）。
+- 新增调试开关 `bluebridge --no-elevation`：不通过 `pkexec` / UAC 提权，直接以当前权限调起
+  `--helper`。这是 Windows 侧提权尚未实现时**唯一**能在 Windows 上端到端跑通读写的方式
+  （前提是自行以管理员权限运行整个程序）。
 - `bb-windows/src/real.rs`：winreg 0.56 的 `HKLM` 等是 `&RegKey` 常量且 `RegKey` 没有 `Clone`，
   原先 `split_root` 返回 `(RegKey, String)` 无法成立（E0308）；改为返回原始 `HKEY`，
   调用方用 `RegKey::predef(hive)` 取 owned 句柄。该错误此前只在 Windows 目标下才会暴露，

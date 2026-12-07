@@ -64,16 +64,14 @@ pub struct BlueBridgeApp {
 
 impl BlueBridgeApp {
     /// 构造并安装字体。
-    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    ///
+    /// `elevation` 由入口决定：默认 Linux 用 `pkexec`、其他平台用 UAC；
+    /// 调试时可用 `--no-elevation` 传 `Elevation::None`（此时**必须自己以管理员
+    /// 权限运行整个程序**，否则读不到 `BTHPORT`）。
+    pub fn new(cc: &eframe::CreationContext<'_>, elevation: Elevation) -> Self {
         install_fonts(&cc.egui_ctx);
 
         let program = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("bluebridge"));
-        let elevation = if cfg!(target_os = "linux") {
-            Elevation::Pkexec
-        } else {
-            // Windows 提权 + 管道 IPC 本期未实现（见 docs/formats.md 3.7）。
-            Elevation::WindowsRunas
-        };
 
         Self {
             wizard: Wizard::new(Language::English),
@@ -534,12 +532,14 @@ fn install_fonts(ctx: &egui::Context) {
 }
 
 /// 启动界面。
-pub fn run() -> anyhow::Result<()> {
+///
+/// `elevation` 决定特权帮助程序如何被调起（见 [`BlueBridgeApp::new`]）。
+pub fn run(elevation: Elevation) -> anyhow::Result<()> {
     let options = eframe::NativeOptions::default();
     eframe::run_native(
         "BlueBridge",
         options,
-        Box::new(|cc| Ok(Box::new(BlueBridgeApp::new(cc)) as Box<dyn eframe::App>)),
+        Box::new(move |cc| Ok(Box::new(BlueBridgeApp::new(cc, elevation)) as Box<dyn eframe::App>)),
     )
     .map_err(|error| anyhow::anyhow!("启动界面失败：{error}"))
 }

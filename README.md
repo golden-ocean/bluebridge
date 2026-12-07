@@ -26,7 +26,7 @@ every reboot.
 | Data model, export format v1, `age` passphrase encryption | Implemented, unit-tested |
 | BlueZ `info` parsing/writing, backup, atomic write, rollback, dry-run | Implemented, tested against temporary directories |
 | Windows registry abstraction, conversion, write plan, rollback, dry-run | Implemented and tested through `FakeRegistry` |
-| Windows real registry backend (`bb-windows/src/real.rs`, `winreg`) | Type-checked and clippy-clean for `x86_64-pc-windows-msvc` **from Linux**; linking and runtime behaviour still need a real Windows machine |
+| Windows real registry backend (`bb-windows/src/real.rs`, `winreg`) | Type-checked, clippy-clean and cross-linked into `.exe` **from Linux**; runtime behaviour still needs a real Windows machine |
 | **Windows privilege elevation (UAC) + IPC** | **Not implemented.** The Windows side cannot read or write `BTHPORT` through the GUI yet |
 | GUI shell (`bb-gui/src/view.rs`, `eframe` 0.38) | Compiles, links and passes `clippy -D warnings` on Linux; **not yet run on real hardware** |
 | BLE byte order (ERand / EDIV / IRK / CSRK) | **Unverified** — blocked behind explicit policy switches; use `bluebridge-cli probe` to decide |
@@ -90,6 +90,28 @@ cargo build --release
 # produces: target/release/bluebridge        (GUI)
 #           target/release/bluebridge-cli    (CLI)
 ```
+
+### Cross-compiling the Windows binaries from Linux
+
+`cargo check` / `clippy` need no linker, but producing `.exe` files does. With mingw-w64 installed:
+
+```bash
+rustup target add x86_64-pc-windows-gnu
+CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc \
+RUSTFLAGS="-C target-feature=+crt-static" \
+cargo build --release --target x86_64-pc-windows-gnu -p bb-gui -p bb-cli
+```
+
+`+crt-static` links the mingw runtime statically, so the resulting `.exe` files depend only on
+Windows system DLLs — nothing like `libgcc_s_seh-1.dll` or `libwinpthread-1.dll` has to be shipped.
+The binaries are unsigned, so SmartScreen will warn on first run.
+
+### Testing on Windows before UAC elevation exists
+
+Windows elevation + named-pipe IPC is not implemented yet, so the GUI's environment check fails by
+default. To exercise the real read/write path today, open an **elevated** terminal and start the
+GUI with `bluebridge.exe --no-elevation`: the helper then runs with your current (elevated)
+privileges. `bluebridge-cli.exe probe` works the same way in an elevated terminal.
 
 Development checks (the same commands CI runs):
 
