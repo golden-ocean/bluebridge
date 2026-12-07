@@ -1,0 +1,378 @@
+//! egui 渲染外壳：把 [`bb_gui::Wizard`] 的状态画出来。
+//!
+//! 约定：
+//! - 这里**不含任何业务逻辑**：所有状态迁移都调用 `Wizard` 的方法；
+//! - 界面文案一律来自 [`bb_gui::text`]，不硬编码字符串；
+//! - 中文字体在启动时按白名单探测并注册，找不到就回退英文；
+//! - 后端调用（可能拉起特权帮助程序）在 UI 线程同步执行——
+//!   本工具是单次向导，交互简单，不引入异步运行时。
+//!
+//! ⚠️ 本文件的 eframe / egui API 依据 docs.rs 上 0.38 的文档编写，
+//! **尚未在真机编译验证**（当前开发环境无法解压依赖）。
+//! 若编译报错，修正点应集中在本文件，不影响 `bb-gui` 的状态机与后端抽象。
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use bb_gui::{
+    Direction, Elevation, HelperBackend, Language, Msg, Policies, Step, SubprocessHelper, Wizard,
+    detect_cjk_font, load_font_bytes, text,
+};
+
+/// 界面状态。
+pub struct BlueBridgeApp {
+    /// 向导状态机。
+    wizard: Wizard,
+    /// 后端（特权帮助程序 + 共享分区传输）。
+    backend: HelperBackend,
+    /// 两侧转换策略（未经真机验证的项需由用户在界面上确认，这里先用默认值）。
+    policies: Policies,
+    /// 共享分区目录（导出时使用）。
+    shared_dir: Option<PathBuf>,
+    /// 导入用的导出文件路径。
+    import_path: Option<PathBuf>,
+    /// 口令（可选，用于加密导出文件）。
+    passphrase: String,
+    /// 最近一次操作的状态行。
+    status: String,
+    /// 界面语言。
+    language: Language,
+}
+
+impl BlueBridgeApp {
+    /// 构造并安装字体。
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        install_fonts(&cc.egui_ctx);
+
+        let program = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("bluebridge"));
+        let elevation = if cfg!(target_os = "linux") {
+            Elevation::Pkexec
+        } else {
+            // Windows 提权 + 管道 IPC 本期未实现（见 docs/formats.md 3.7）。
+            Elevation::WindowsRunas
+        };
+
+        Self {
+            wizard: Wizard::new(Language::English),
+            backend: HelperBackend::new(Box::new(SubprocessHelper { program, elevation })),
+            policies: Policies::default(),
+            shared_dir: None,
+            import_path: None,
+            passphrase: String::new(),
+            status: String::new(),
+            language: Language::English,
+        }
+    }
+
+    /// 取本地化文案。
+    fn t(&self, msg: Msg) -> &'static str {
+        text(self.language, msg)
+    }
+
+    /// 记录一次操作结果。
+    fn report<T>(&mut self, result: bb_gui::Result<T>) {
+        match result {
+            Ok(_) => self.status.clear(),
+            Err(error) => {
+                self.status = format!("{}：{error}", self.t(Msg::ErrorGeneric));
+            }
+        }
+    }
+
+    /// 渲染当前步骤。
+    fn render(&mut self, ui: &mut egui::Ui) {
+        ui.heading(self.t(Msg::AppTitle));
+        ui.label(self.wizard.step().title(self.language));
+        ui.separator();
+
+        // 语言切换（前期默认英文，中文同时可用）。
+        ui.horizontal(|ui| {
+            for language in [Language::English, Language::Chinese] {
+                if ui
+                    .selectable_label(self.language == language, language.code())
+                    .clicked()
+                {
+                    self.language = language;
+                    self.wizard.set_language(language);
+                }
+            }
+        });
+
+        for note in self.wizard.notes() {
+            ui.label(note);
+        }
+        if let Some(error) = self.wizard.error() {
+            ui.colored_label(egui::Color32::LIGHT_RED, error);
+        }
+        if !self.status.is_empty() {
+            ui.colored_label(egui::Color32::LIGHT_RED, &self.status);
+        }
+        ui.separator();
+
+        match self.wizard.step() {
+            Step::EnvCheck => self.render_env_check(ui),
+            Step::Direction => self.render_direction(ui),
+            Step::Devices => self.render_devices(ui),
+            Step::Preview => self.render_preview(ui),
+            Step::Confirm => self.render_confirm(ui),
+            Step::Apply => self.render_apply(ui),
+            Step::NextSteps => self.render_next_steps(ui),
+        }
+
+        ui.separator();
+        if self.wizard.step() != Step::EnvCheck && ui.button(self.t(Msg::ButtonBack)).clicked() {
+            self.wizard.back();
+        }
+    }
+
+    /// 环境检查。
+    fn render_env_check(&mut self, ui: &mut egui::Ui) {
+        if ui.button(self.t(Msg::StepEnvCheck)).clicked() {
+            let result = self.wizard.start(&mut self.backend);
+            self.report(result);
+        }
+        if let Some(inspection) = self.wizard.inspection() {
+            ui.label(format!("platform: {}", inspection.platform));
+            ui.label(format!("privileged: {}", inspection.privileged));
+            for adapter in &inspection.adapters {
+                if ui.button(adapter.to_string()).clicked() {
+                    let result = self.wizard.choose_adapter(*adapter);
+                    self.report(result);
+                }
+            }
+        }
+    }
+
+    /// 选择方向。
+    fn render_direction(&mut self, ui: &mut egui::Ui) {
+        ui.label(self.t(Msg::DirectionExportHint));
+        if ui.button(self.t(Msg::DirectionExport)).clicked() {
+            let result = self.wizard.choose_direction(Direction::Export);
+            self.report(result);
+        }
+        ui.label(self.t(Msg::DirectionImportHint));
+        if ui.button(self.t(Msg::DirectionImport)).clicked() {
+            let result = self.wizard.choose_direction(Direction::Import);
+            self.report(result);
+        }
+    }
+
+    /// 选择设备。
+    fn render_devices(&mut self, ui: &mut egui::Ui) {
+        if self.wizard.direction() == Some(Direction::Import) {
+            ui.horizontal(|ui| {
+                ui.label("export file:");
+                let mut path = self
+                    .import_path
+                    .as_ref()
+                    .map(|path| path.display().to_string())
+                    .unwrap_or_default();
+                if ui.text_edit_singleline(&mut path).changed() {
+                    self.import_path = if path.is_empty() {
+                        None
+                    } else {
+                        Some(PathBuf::from(path))
+                    };
+                }
+            });
+        }
+
+        if ui.button(self.t(Msg::StepDevices)).clicked() {
+            let import_path = self.import_path.clone();
+            let passphrase = self.passphrase.clone();
+            let result = self.wizard.load_devices(
+                &mut self.backend,
+                &self.policies,
+                import_path.as_deref(),
+                if passphrase.is_empty() {
+                    None
+                } else {
+                    Some(passphrase.as_str())
+                },
+            );
+            self.report(result);
+        }
+
+        if ui.button(self.t(Msg::DevicesSelectAll)).clicked() {
+            self.wizard.select_all();
+        }
+
+        let devices: Vec<(bb_core::Mac, String)> = self
+            .wizard
+            .devices()
+            .iter()
+            .map(|device| {
+                (
+                    device.mac,
+                    device.name.clone().unwrap_or_else(|| "-".to_string()),
+                )
+            })
+            .collect();
+        for (mac, name) in devices {
+            let mut checked = self.wizard.selected().contains(&mac);
+            if ui
+                .checkbox(&mut checked, format!("{mac}  {name}"))
+                .changed()
+            {
+                self.wizard.toggle(mac);
+            }
+        }
+
+        ui.horizontal(|ui| {
+            ui.label("passphrase:");
+            ui.add(egui::TextEdit::singleline(&mut self.passphrase).password(true));
+        });
+
+        if self.wizard.direction() == Some(Direction::Import)
+            && ui.button(self.t(Msg::StepPreview)).clicked()
+        {
+            let result = self.wizard.run_preview(&mut self.backend, &self.policies);
+            self.report(result);
+        }
+        if self.wizard.direction() == Some(Direction::Export)
+            && ui.button(self.t(Msg::StepConfirm)).clicked()
+        {
+            let result = self.wizard.confirm();
+            self.report(result);
+        }
+    }
+
+    /// 预览差异。
+    fn render_preview(&mut self, ui: &mut egui::Ui) {
+        if let Some(preview) = self.wizard.preview() {
+            if preview.summary.devices.is_empty() {
+                ui.label(self.t(Msg::PreviewNoChanges));
+            } else {
+                ui.label(self.t(Msg::PreviewChanges));
+                for device in &preview.summary.devices {
+                    ui.label(format!("{}", device.mac));
+                    for change in &device.changes {
+                        ui.label(format!(
+                            "  [{}] {} {}",
+                            change.kind, change.location, change.name
+                        ));
+                    }
+                    ui.label(format!(
+                        "  {} {}",
+                        device.unchanged,
+                        self.t(Msg::PreviewUnchanged)
+                    ));
+                    for warning in &device.warnings {
+                        ui.label(format!("  ! {warning}"));
+                    }
+                }
+            }
+        }
+        if ui.button(self.t(Msg::StepConfirm)).clicked() {
+            let result = self.wizard.confirm();
+            self.report(result);
+        }
+    }
+
+    /// 确认。
+    fn render_confirm(&mut self, ui: &mut egui::Ui) {
+        ui.label(self.t(Msg::ConfirmPrompt));
+        if self.wizard.direction() == Some(Direction::Export) {
+            ui.horizontal(|ui| {
+                ui.label("shared dir:");
+                let mut dir = self
+                    .shared_dir
+                    .as_ref()
+                    .map(|path| path.display().to_string())
+                    .unwrap_or_default();
+                if ui.text_edit_singleline(&mut dir).changed() {
+                    self.shared_dir = if dir.is_empty() {
+                        None
+                    } else {
+                        Some(PathBuf::from(dir))
+                    };
+                }
+            });
+        }
+        if ui.button(self.t(Msg::StepApply)).clicked() {
+            let shared_dir = self.shared_dir.clone();
+            let passphrase = self.passphrase.clone();
+            let result = self.wizard.apply(
+                &mut self.backend,
+                &self.policies,
+                shared_dir.as_deref(),
+                if passphrase.is_empty() {
+                    None
+                } else {
+                    Some(passphrase.as_str())
+                },
+            );
+            self.report(result);
+        }
+    }
+
+    /// 执行结果。
+    fn render_apply(&mut self, ui: &mut egui::Ui) {
+        if let Some(result) = self.wizard.result() {
+            match (&result.error, result.summary.rolled_back) {
+                (None, _) => ui.label(self.t(Msg::ApplyDone)),
+                (Some(message), Some(true)) => {
+                    ui.label(self.t(Msg::ApplyRolledBack));
+                    ui.colored_label(egui::Color32::LIGHT_RED, message);
+                }
+                (Some(message), _) => {
+                    ui.label(self.t(Msg::ApplyRollbackFailed));
+                    ui.colored_label(egui::Color32::LIGHT_RED, message);
+                    for item in &result.summary.rollback_errors {
+                        ui.colored_label(egui::Color32::LIGHT_RED, item);
+                    }
+                }
+            }
+        }
+        if ui.button(self.t(Msg::StepNextSteps)).clicked() {
+            let result = self.wizard.finish();
+            self.report(result);
+        }
+    }
+
+    /// 下一步指引。
+    fn render_next_steps(&mut self, ui: &mut egui::Ui) {
+        for step in self.wizard.next_steps() {
+            ui.label(step);
+        }
+    }
+}
+
+impl eframe::App for BlueBridgeApp {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        egui::CentralPanel::default().show(ui, |ui| {
+            egui::ScrollArea::vertical().show(ui, |ui| self.render(ui));
+        });
+    }
+}
+
+/// 注册系统 CJK 字体；找不到时保持 egui 默认字体（界面回退英文）。
+fn install_fonts(ctx: &egui::Context) {
+    let plan = detect_cjk_font();
+    let Ok(Some(bytes)) = load_font_bytes(&plan) else {
+        return;
+    };
+
+    let mut fonts = egui::FontDefinitions::default();
+    fonts.font_data.insert(
+        "bb-cjk".to_string(),
+        Arc::new(egui::FontData::from_owned(bytes)),
+    );
+    for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+        if let Some(list) = fonts.families.get_mut(&family) {
+            list.push("bb-cjk".to_string());
+        }
+    }
+    ctx.set_fonts(fonts);
+}
+
+/// 启动界面。
+pub fn run() -> anyhow::Result<()> {
+    let options = eframe::NativeOptions::default();
+    eframe::run_native(
+        "BlueBridge",
+        options,
+        Box::new(|cc| Ok(Box::new(BlueBridgeApp::new(cc)) as Box<dyn eframe::App>)),
+    )
+    .map_err(|error| anyhow::anyhow!("启动界面失败：{error}"))
+}

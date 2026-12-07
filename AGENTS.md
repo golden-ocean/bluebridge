@@ -81,12 +81,18 @@
 | `tempfile` | 临时目录：bb-bluez 用它模拟 `/var/lib/bluetooth` 做写入 / 回滚 / dry-run 测试（dev 依赖） | M3 | MIT OR Apache-2.0 |
 | `winreg` | Windows 注册表访问（安全封装，不引入 `unsafe`）。仅 `bb-windows` 在 `cfg(windows)` 目标下引用 | M4 | MIT |
 | `anyhow` | 应用层错误（`bb-cli` / `bb-gui`） | M5 | MIT OR Apache-2.0 |
+| `eframe` | 图形界面（egui/eframe 0.38，默认 wgpu 后端，不依赖 WebView）。仅 `bb-gui` 引用 | M6 | MIT OR Apache-2.0 |
+
+关于 `eframe` 的许可证义务：egui 内嵌的默认字体（`epaint_default_fonts`）许可证为
+`(MIT OR Apache-2.0) AND OFL-1.1 AND Ubuntu-font-1.0`。字体随二进制分发，
+发布时必须在 README / 发布说明中保留其署名与许可证文本。
+`deny.toml` 已放行 `OFL-1.1` 与 `Ubuntu-font-1.0`，理由同上。
 
 关于 `age`：当前版本 0.13，其文档声明 **1.0 之前仅供测试用途**。这是已知风险，
 若后续有 1.0 稳定版，应在单独阶段评估升级（涉及 API 与文件格式兼容性）。
 
 后续阶段计划引入（引入时必须补齐本表并跑 `cargo deny check`）：
-egui/eframe 0.38（M6 后半段：渲染外壳；默认 wgpu，需复核许可证与二进制体积）。
+无（M6 已引入 eframe/eframe 0.38）。
 
 ## 不确定项的处理（重要）
 

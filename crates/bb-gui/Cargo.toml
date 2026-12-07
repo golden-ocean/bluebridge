@@ -8,12 +8,20 @@ license.workspace = true
 authors.workspace = true
 publish.workspace = true
 
+[[bin]]
+name = "bluebridge"
+path = "src/main.rs"
+
 [dependencies]
 bb-core = { workspace = true }
 bb-bluez = { workspace = true }
 bb-windows = { workspace = true }
 bb-transfer = { workspace = true }
 bb-helper = { workspace = true }
+# 图形界面（egui/eframe）。渲染层集中在 src/view.rs。
+eframe = { workspace = true }
+# 应用层错误。
+anyhow = { workspace = true }
 # 序列化帮助程序请求 / 响应。
 serde_json = { workspace = true }
 thiserror = { workspace = true }

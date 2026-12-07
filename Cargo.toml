@@ -1,5 +1,5 @@
 # BlueBridge 工作区清单
-# 阶段：M6（bb-gui：向导状态机、中英文、字体方案、后端抽象；egui 外壳随后接入）
+# 阶段：M6（bb-gui：向导状态机 + egui 外壳）
 
 [workspace]
 resolver = "3"
@@ -42,6 +42,8 @@ time = { version = "0.3", features = ["formatting", "parsing"] }
 winreg = "0.56"
 # 应用层错误（bb-cli / bb-gui）。
 anyhow = "1"
+# 图形界面：eframe 0.38（默认 wgpu 后端，不依赖 WebView）。仅 bb-gui 引用。
+eframe = "0.38"
 
 # 性质测试（dev 依赖）。
 proptest = "1"

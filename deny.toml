@@ -3,7 +3,8 @@
 # 说明：
 #   - M1 覆盖 serde / serde_json / thiserror / zeroize；
 #   - M2 新增 age / sha2 / time / proptest，M3 新增 tempfile（dev 依赖），
-#     M4 新增 winreg（MIT，仅 `cfg(windows)` 目标下引用）；
+#     M4 新增 winreg（MIT，仅 `cfg(windows)` 目标下引用），M5 新增 anyhow，
+#     M6 新增 eframe 0.38（锁文件从 193 个包增长到 550 个包）；
 #   - **尚未在本机跑过 cargo-deny**（本机无法解压 crate 源码），
 #     必须在真机上执行一次 `cargo deny check`；
 #   - 重要：`Cargo.lock` 是"特性无关"的，`age` 关闭默认 feature 后，
@@ -48,6 +49,13 @@ allow = [
     "Zlib",
     # memchr / walkdir / same-file / winapi-util 采用 "Unlicense OR MIT" 或 "Unlicense/MIT"。
     "Unlicense",
+    # clipboard-win / error-code（egui 在 Windows 上的剪贴板与错误码支持）。
+    "BSL-1.0",
+    # epaint_default_fonts：egui 内嵌的默认字体，许可证为
+    # "(MIT OR Apache-2.0) AND OFL-1.1 AND Ubuntu-font-1.0"。
+    # 字体随二进制分发，需在发布说明中保留其署名与许可证文本（见 AGENTS.md）。
+    "OFL-1.1",
+    "Ubuntu-font-1.0",
 ]
 
 [bans]
