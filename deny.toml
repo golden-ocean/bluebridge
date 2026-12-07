@@ -1,7 +1,11 @@
 # cargo-deny 配置：许可证与供应链检查
 # 运行：cargo deny check
-# 说明：本文件在 M1 只覆盖当前依赖树（serde / serde_json / thiserror / zeroize）。
-#       M4 引入 Windows 注册表依赖、M6 引入 egui 时必须重新评估 allow 列表并说明理由。
+# 说明：
+#   - M1 覆盖 serde / serde_json / thiserror / zeroize；
+#   - M2 新增 age / sha2 / time / proptest，**尚未在本机跑过 cargo-deny**
+#     （本机无法解压 crate 源码），必须在真机上执行一次 `cargo deny check`，
+#     若出现未列入 allow 的许可证，按"逐条说明理由"的方式补充，不要整体放宽；
+#   - M4 引入 Windows 注册表依赖、M6 引入 egui 时同样必须重新评估 allow 列表。
 
 [graph]
 # 只检查默认 feature 组合，避免把未启用的可选依赖纳入许可审查。

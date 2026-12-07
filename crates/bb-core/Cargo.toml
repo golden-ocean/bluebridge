@@ -9,13 +9,23 @@ authors.workspace = true
 publish.workspace = true
 
 [dependencies]
-# 数据模型与导出文件的序列化（M2）
+# 数据模型与导出文件的序列化
 serde = { workspace = true }
 serde_json = { workspace = true }
-# 库错误类型（M2）
+# 库错误类型
 thiserror = { workspace = true }
-# 密钥内存擦除与 Debug 脱敏的基础（M2）
+# 密钥内存擦除与 Debug 脱敏的基础
 zeroize = { workspace = true }
+# 口令加密（age scrypt）
+age = { workspace = true }
+# payload 摘要
+sha2 = { workspace = true }
+# RFC3339 时间戳
+time = { workspace = true }
+
+[dev-dependencies]
+# 十六进制 / MAC / 密钥的可逆性性质测试
+proptest = { workspace = true }
 
 [lints]
 workspace = true

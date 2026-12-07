@@ -1,0 +1,99 @@
+//! bb-core 的错误类型。
+//!
+//! 约定：
+//! - 库 crate 统一使用本错误类型（thiserror），应用层再决定日志与退出码；
+//! - **任何错误信息都不得包含密钥内容**：十六进制相关错误只报告长度与位置类别，
+//!   绝不回显原始字符串。
+
+use thiserror::Error;
+
+/// bb-core 的统一错误类型。
+#[derive(Debug, Error)]
+pub enum Error {
+    /// 十六进制字符串长度为奇数，无法按字节解析。
+    #[error("十六进制字符串长度为奇数：{actual} 个字符")]
+    HexOddLength { actual: usize },
+
+    /// 十六进制字符串包含 0-9 / A-F / a-f 之外的字符。
+    #[error("十六进制字符串包含非法字符（仅允许 0-9、A-F、a-f）")]
+    HexChar,
+
+    /// 定长密钥的长度与预期不符。
+    #[error("密钥长度不符：期望 {expected} 字节，实际 {actual} 字节")]
+    KeyLength { expected: usize, actual: usize },
+
+    /// MAC 地址格式非法。
+    #[error("MAC 地址格式非法（仅接受 AABBCCDDEEFF、AA:BB:CC:DD:EE:FF 或 AA-BB-CC-DD-EE-FF）")]
+    MacFormat,
+
+    /// 时间戳不是合法的 RFC3339。
+    #[error("时间戳不是合法的 RFC3339：{0}")]
+    Timestamp(String),
+
+    /// 导出文件的 `format` 字段不是本项目的格式标识。
+    #[error("导出文件格式标识不符：{0}")]
+    FormatTag(String),
+
+    /// 导出文件版本高于本工具支持的版本。
+    #[error("导出文件版本 {found} 高于本工具支持的版本 {supported}，请升级 BlueBridge")]
+    UnsupportedVersion { found: u32, supported: u32 },
+
+    /// 摘要算法不是本工具支持的算法。
+    #[error("不支持的摘要算法：{0}")]
+    UnsupportedAlgorithm(String),
+
+    /// 数值字段超出允许范围。
+    #[error("字段 {field} 取值超出允许范围：{value}")]
+    OutOfRange { field: &'static str, value: String },
+
+    /// 设备的 `kind` 标记与实际携带的密钥不一致。
+    #[error("设备 {mac} 的类型标记 {kind} 与实际携带的密钥不一致")]
+    KindMismatch { mac: String, kind: &'static str },
+
+    /// 导出文件中同一台设备出现多次。
+    #[error("导出文件中设备 {0} 重复出现")]
+    DuplicateDevice(String),
+
+    /// 自由文本字段超过长度上限。
+    #[error("字段 {field} 超过长度上限 {max} 个字符")]
+    TextTooLong { field: &'static str, max: usize },
+
+    /// 自由文本字段包含控制字符。
+    #[error("字段 {field} 含有控制字符")]
+    TextHasControlChars { field: &'static str },
+
+    /// payload 摘要与文件内容不匹配（文件被截断或被改动）。
+    #[error("导出文件摘要不匹配：文件可能被截断或被改动，请重新导出")]
+    DigestMismatch,
+
+    /// 导出文件的适配器 MAC 与本机不一致。
+    #[error("适配器 MAC 不一致：文件为 {file}，本机为 {local}，拒绝导入")]
+    AdapterMismatch { file: String, local: String },
+
+    /// 口令长度不足。
+    #[error("口令长度不足：至少需要 {min} 个字符")]
+    WeakPassphrase { min: usize },
+
+    /// 文件是加密的导出文件，但调用方没有提供口令。
+    #[error("文件是加密的导出文件，需要提供口令")]
+    PassphraseRequired,
+
+    /// age 加密失败。
+    #[error("口令加密失败：{0}")]
+    Encrypt(String),
+
+    /// age 解密失败（口令错误或文件损坏）。
+    #[error("口令解密失败（口令错误或文件损坏）：{0}")]
+    Decrypt(String),
+
+    /// JSON 序列化 / 反序列化失败。
+    #[error("JSON 处理失败：{0}")]
+    Json(String),
+
+    /// 文件内容既不是 JSON 也不是 age 密文。
+    #[error("无法识别的文件内容：既不是 JSON 也不是 age 密文")]
+    UnknownContent,
+}
+
+/// bb-core 的结果别名。
+pub type Result<T> = std::result::Result<T, Error>;

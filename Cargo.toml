@@ -1,5 +1,5 @@
 # BlueBridge 工作区清单
-# 阶段：M1 骨架（各 crate 仅有占位实现与占位测试）
+# 阶段：M2（bb-core 数据模型与导出格式）
 
 [workspace]
 resolver = "3"
@@ -26,7 +26,20 @@ bb-helper = { path = "crates/bb-helper" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
-zeroize = { version = "1", features = ["derive"] }
+# 只需要 alloc（Vec/String 的擦除与 Zeroizing 包装），不需要 derive：
+# 密钥类型按 zeroize 官方建议手写 Drop + ZeroizeOnDrop 标记。
+zeroize = { version = "1", default-features = false, features = ["alloc"] }
+
+# 口令加密：age 的 scrypt recipient。只开 armor（读入时可接受 ASCII armor），
+# 关闭 default(legacy)，避免引入 x25519 / curve25519-dalek 等本项目用不到的依赖。
+age = { version = "0.13", default-features = false, features = ["armor"] }
+# 导出文件 payload 摘要（sha256）。
+sha2 = "0.11"
+# RFC3339 时间戳的解析与格式化（exported_at / paired_at）。
+time = { version = "0.3", features = ["formatting", "parsing"] }
+
+# 性质测试（dev 依赖）。
+proptest = "1"
 
 # 工作区统一 lint。说明：
 # - unsafe_code = "deny"：本项目目前不需要 unsafe；将来若 Windows 注册表必须走 FFI，

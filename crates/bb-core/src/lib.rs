@@ -2,18 +2,38 @@
 //!
 //! 职责边界（详见 `docs/formats.md` 与根目录 `AGENTS.md`）：
 //! - 数据模型、十六进制/字节/十进制转换；
-//! - 导出文件格式（JSON v1）与口令加密；
-//! - 密钥类型的安全约束（Zeroize、Debug 脱敏）。
+//! - 导出文件格式（JSON v1）与口令加密（age）；
+//! - 密钥类型的安全约束（Drop 擦除、Debug 脱敏、常数时间比较）。
 //!
 //! 硬性要求：本 crate 必须能在任意平台编译与测试，不含任何平台专属代码。
 //!
-//! 当前阶段：M1 骨架，仅有占位常量与占位测试；M2 实现数据模型与导出格式。
+//! 当前阶段：M2（数据模型、转换、导出格式与加密）。
 
 // 库 crate 禁止 unwrap/expect 与标准输出打印（测试除外）。
 #![cfg_attr(
     not(test),
     deny(clippy::unwrap_used, clippy::expect_used, clippy::print_stdout)
 )]
+
+pub mod error;
+pub mod export;
+pub mod hex;
+pub mod mac;
+pub mod model;
+pub mod secret;
+
+pub use error::{Error, Result};
+pub use export::{
+    AGE_ARMOR_HEADER, AGE_MAGIC, DIGEST_ALGORITHM, FORMAT_TAG, MIN_PASSPHRASE_LEN, compute_digest,
+    decode, encode, ensure_adapter_matches, from_json, looks_like_age, new_export, open, seal,
+    to_json, verify_digest,
+};
+pub use mac::Mac;
+pub use model::{
+    Adapter, AddressType, BleKeys, ClassicKeys, Device, DeviceKind, ExportFile, Integrity,
+    MAX_KEY_SIZE, MAX_TEXT_LEN, SourceOs, Timestamp,
+};
+pub use secret::{Csrk, Erand, Irk, LinkKey, Ltk};
 
 /// 导出文件格式版本号，对应 `docs/formats.md` 第 2 节的 `version` 字段。
 ///
@@ -26,7 +46,6 @@ mod tests {
 
     #[test]
     fn export_format_version_is_one() {
-        // 占位测试：确认骨架可编译、可测试。真正的往返与脱敏测试在 M2 加入。
         assert_eq!(EXPORT_FORMAT_VERSION, 1);
     }
 }

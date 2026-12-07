@@ -73,11 +73,17 @@
 | --- | --- | --- | --- |
 | `serde` + `serde_json` | 数据模型与导出文件（JSON v1）的序列化 | M1/M2 | MIT OR Apache-2.0 |
 | `thiserror` | 库 crate 的错误类型 | M1/M2 | MIT OR Apache-2.0 |
-| `zeroize` | 密钥内存擦除 | M1/M2 | MIT OR Apache-2.0 |
+| `zeroize` | 密钥内存擦除（仅用 `alloc` feature：手写 `Drop` + `ZeroizeOnDrop` 标记） | M1/M2 | MIT OR Apache-2.0 |
+| `age` | 口令加密（scrypt recipient）。`default-features = false, features = ["armor"]` | M2 | MIT OR Apache-2.0 |
+| `sha2` | 导出文件 payload 摘要（SHA-256） | M2 | MIT OR Apache-2.0 |
+| `time` | RFC3339 时间戳解析与格式化（`formatting` + `parsing`） | M2 | MIT OR Apache-2.0 |
+| `proptest` | 十六进制 / MAC / 密钥的可逆性性质测试（dev 依赖） | M2 | MIT OR Apache-2.0 |
+
+关于 `age`：当前版本 0.13，其文档声明 **1.0 之前仅供测试用途**。这是已知风险，
+若后续有 1.0 稳定版，应在单独阶段评估升级（涉及 API 与文件格式兼容性）。
 
 后续阶段计划引入（引入时必须补齐本表并跑 `cargo deny check`）：
-`age`（M2，口令加密）、`proptest`（M2，性质测试）、Windows 注册表访问库（M4）、
-`anyhow`（M5，应用层错误）、egui/eframe（M6）。
+Windows 注册表访问库（M4）、`anyhow`（M5，应用层错误）、egui/eframe（M6）。
 
 ## 不确定项的处理（重要）
 

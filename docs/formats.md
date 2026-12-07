@@ -34,10 +34,12 @@
 ### 2.1 封装与扩展名
 
 - 扩展名统一 `.bbexp`，内容自描述：
-  - 以 `-----BEGIN AGE ENCRYPTED FILE-----` 开头 → age 加密文件（口令保护）。
+  - 以 `age-encryption.org/v1` 开头（二进制 age）或以 `-----BEGIN AGE ENCRYPTED FILE-----` 开头（ASCII armor）→ age 加密文件（口令保护）。
   - 否则视为 UTF-8 JSON（明文）。
 - 加密方式：age 的**口令（passphrase）recipient**。注意 age 的口令 KDF 是 **scrypt**，不是 argon2——这是选择 age 的必然结果，在此明确记录，避免后续文档与实现不一致。
-- 加密文件是否使用 armor（ASCII）由 M2 决定；倾向 armor，便于在共享分区上肉眼识别与排错。
+- **M2 已定**：写出时使用**二进制** age 密文（体积更小、依赖更少）；读入时**同时接受**二进制与 ASCII armor（便于用户用 `age` 命令行工具手工处理）。
+- 口令策略：最短 12 个字符（`MIN_PASSPHRASE_LEN`）。age 的 scrypt 能提高穷举成本，但弱口令仍是主要风险，GUI 需提示用户。
+- age 版本说明：当前使用 `age 0.13`（`default-features = false, features = ["armor"]`）。其文档声明 **1.0 之前的版本仅供测试用途**，这一点在选择依赖时已知悉并记录在此。
 
 ### 2.2 顶层结构
 
@@ -74,7 +76,14 @@
 | `integrity.payload_digest` | hex string | 是 | 对"除 `integrity` 外的全部内容按规范化 JSON 序列化"求 SHA-256 |
 | `notes` | string | 否 | 自由文本，仅展示 |
 
-`integrity` 的定位：**只用于发现截断/损坏/意外改动，不是认证**。任何能改文件的人都能同时改 payload 与摘要，因此它不能替代加密，也不能作为"文件可信"的依据。规范化 JSON 的定义（键序、无空白、数字与字符串的精确表示）在 M2 固定并写测试。
+`integrity` 的定位：**只用于发现截断/损坏/意外改动，不是认证**。任何能改文件的人都能同时改 payload 与摘要，因此它不能替代加密，也不能作为"文件可信"的依据。
+
+**M2 已定的规范化定义**（实现见 `bb-core::export::compute_digest`）：
+
+1. 取除 `integrity` 外的全部字段（`format`、`version`、`exported_at`、`source_os`、`tool_version`、`adapter`、`devices`、`notes`）；
+2. 序列化为 `serde_json::Value`，再重新序列化为紧凑字符串。serde_json 默认不保留对象插入顺序，**键按字典序**排列，因此结果与结构体字段声明顺序无关；
+3. 对该 UTF-8 字符串求 SHA-256，输出**大写十六进制**（64 个字符）；
+4. 校验时重新计算并与 `payload_digest` 比较，不匹配即拒绝（`DigestMismatch`）。
 
 ### 2.3 设备条目
 
@@ -423,3 +432,4 @@ HKLM\SYSTEM\CurrentControlSet\Services\BTHPORT\Parameters\Keys
 | 日期 | 变更 |
 | --- | --- |
 | 2026-12-06 | M0 初稿：格式 v1 草案、字段映射、字节序争议、待验证清单 V1–V12 |
+| 2026-12-07 | M2 定稿：加密封装（写出二进制 age、读入兼容 armor、口令最短 12 字符）、摘要规范化定义（大写十六进制 SHA-256）；实现见 `bb-core` |
