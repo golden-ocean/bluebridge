@@ -10,8 +10,20 @@ publish.workspace = true
 
 [dependencies]
 bb-core = { workspace = true }
+bb-bluez = { workspace = true }
+bb-windows = { workspace = true }
 bb-transfer = { workspace = true }
 bb-helper = { workspace = true }
+# 序列化帮助程序请求 / 响应。
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+# 导出文件名的时间戳标签。
+time = { workspace = true }
+# 读到的导出文件内容含密钥，作用域结束即擦除。
+zeroize = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
 
 [lints]
 workspace = true

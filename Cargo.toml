@@ -1,5 +1,5 @@
 # BlueBridge 工作区清单
-# 阶段：M5（bb-transfer 传输抽象 + bb-helper 特权帮助程序协议）
+# 阶段：M6（bb-gui：向导状态机、中英文、字体方案、后端抽象；egui 外壳随后接入）
 
 [workspace]
 resolver = "3"
