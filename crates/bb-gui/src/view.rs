@@ -7,8 +7,8 @@
 //! - 后端调用（可能拉起特权帮助程序）在 UI 线程同步执行——
 //!   本工具是单次向导，交互简单，不引入异步运行时。
 //!
-//! ⚠️ 本文件的 eframe / egui API **尚未在真机编译验证**（当前开发环境无法解压 `eframe` 依赖）。
-//! 但用到的每个签名都已对照 egui 仓库 `0.38.0` 标签的源码逐个核实：
+//! 本文件的 eframe / egui API 已对照 egui 仓库 `0.38.0` 标签的源码逐个核实，
+//! 并且**已在 Linux 上真实编译通过**（`cargo build -p bb-gui`、clippy `-D warnings` 全绿）：
 //! - `eframe::App` 只有 `ui(&mut self, &mut egui::Ui, &mut Frame)` 是必需方法（`epi.rs`）；
 //! - `AppCreator = Box<dyn FnOnce(&CreationContext<'_>) -> Result<Box<dyn App>, DynError>>`；
 //! - `eframe::run_native(&str, NativeOptions, AppCreator) -> Result`；
@@ -17,12 +17,21 @@
 //!   families: BTreeMap<FontFamily, Vec<String>> }`、`FontDefinitions::default()`、
 //!   `Context::set_fonts(FontDefinitions)`；
 //! - `egui` 重导出了 `FontData` / `FontDefinitions` / `FontFamily`；
-//! - `Ui::button` 带 `#[must_use]`，因此本文件每次调用都接 `.clicked()`。
+//! - `Ui::button` 与 `Ui::selectable_label` 带 `#[must_use]`，因此本文件每次调用都接 `.clicked()`。
 //!
-//! 若编译报错，修正点应集中在本文件，不影响 `bb-gui` 的状态机与后端抽象。
+//! 注意：本文件只依赖 `eframe`，`egui` 通过 `use eframe::egui;` 引入（见下方导入段），
+//! 这样必然与 `eframe` 使用同一个 egui 实例。
+//!
+//! 若在 Windows 上编译报错，修正点应集中在本文件，不影响 `bb-gui` 的状态机与后端抽象。
 
 use std::path::PathBuf;
 use std::sync::Arc;
+
+// `bb-gui` 只依赖 `eframe`，不直接依赖 `egui`。
+// 这里用 `eframe` 的重导出（`eframe::egui`，见 eframe 0.38 的 `pub use {egui, …}`）
+// 而不是新增一个 `egui` 依赖：这样必然与 `eframe` 使用**同一个** egui 实例，
+// 不会因为版本解析出现两个 egui（那会让 `impl eframe::App` 的签名对不上）。
+use eframe::egui;
 
 use bb_gui::{
     Direction, Elevation, HelperBackend, Language, Msg, Policies, Step, SubprocessHelper, Wizard,
@@ -147,12 +156,21 @@ impl BlueBridgeApp {
             let result = self.wizard.start(&mut self.backend);
             self.report(result);
         }
-        if let Some(inspection) = self.wizard.inspection() {
-            ui.label(format!("platform: {}", inspection.platform));
-            ui.label(format!("privileged: {}", inspection.privileged));
-            for adapter in &inspection.adapters {
+        // 先把需要的字段拷成自有数据：`inspection()` 返回的是对向导的借用，
+        // 而下面选择适配器要可变借用向导，两者不能同时存在。
+        let snapshot = self.wizard.inspection().map(|inspection| {
+            (
+                inspection.platform.clone(),
+                inspection.privileged,
+                inspection.adapters.clone(),
+            )
+        });
+        if let Some((platform, privileged, adapters)) = snapshot {
+            ui.label(format!("platform: {platform}"));
+            ui.label(format!("privileged: {privileged}"));
+            for adapter in adapters {
                 if ui.button(adapter.to_string()).clicked() {
-                    let result = self.wizard.choose_adapter(*adapter);
+                    let result = self.wizard.choose_adapter(adapter);
                     self.report(result);
                 }
             }
@@ -454,8 +472,12 @@ impl BlueBridgeApp {
     /// 执行结果。
     fn render_apply(&mut self, ui: &mut egui::Ui) {
         if let Some(result) = self.wizard.result() {
+            // 各分支都必须求值为 `()`：第一个分支若直接写 `ui.label(...)`，
+            // 会让整个 match 的类型变成 `Response`，与后面的 `{}` 分支冲突。
             match (&result.error, result.summary.rolled_back) {
-                (None, _) => ui.label(self.t(Msg::ApplyDone)),
+                (None, _) => {
+                    ui.label(self.t(Msg::ApplyDone));
+                }
                 (Some(message), Some(true)) => {
                     ui.label(self.t(Msg::ApplyRolledBack));
                     ui.colored_label(egui::Color32::LIGHT_RED, message);

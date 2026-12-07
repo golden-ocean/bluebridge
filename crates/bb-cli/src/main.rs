@@ -13,8 +13,9 @@ use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail};
 
-/// 包名（`CARGO_PKG_NAME`）；对外的二进制名由 `[[bin]]` 指定为 `bluebridge-cli`。
-const PROGRAM: &str = env!("CARGO_PKG_NAME");
+/// 对外显示的程序名。用 `CARGO_BIN_NAME`（`[[bin]]` 指定的 `bluebridge-cli`）
+/// 而不是包名 `bb-cli`：用法说明里必须出现用户实际敲的命令名。
+const PROGRAM: &str = env!("CARGO_BIN_NAME");
 
 fn main() -> ExitCode {
     match run() {
@@ -186,9 +187,9 @@ mod tests {
     use super::PROGRAM;
 
     #[test]
-    fn program_name_is_cli_package() {
-        // 确认包名符合约定（对外二进制名为 bluebridge-cli）。
-        assert_eq!(PROGRAM, "bb-cli");
+    fn program_name_is_binary_name() {
+        // 用法说明里出现的必须是用户实际敲的命令名，而不是包名。
+        assert_eq!(PROGRAM, "bluebridge-cli");
     }
 
     #[test]

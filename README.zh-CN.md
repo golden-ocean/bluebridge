@@ -25,7 +25,7 @@
 | Windows 注册表抽象、转换、写入计划、回滚、dry-run | 已实现，通过 `FakeRegistry` 测试 |
 | Windows 真实注册表后端（`bb-windows/src/real.rs`，`winreg`） | 已编写，**尚未编译**（需要 Windows 构建） |
 | **Windows 提权（UAC）与 IPC** | **未实现。** 目前 Windows 侧无法通过 GUI 读写 `BTHPORT` |
-| 图形外壳（`bb-gui/src/view.rs`，`eframe` 0.38） | 依据 docs.rs 的 API 编写，**在开发环境中尚未编译** |
+| 图形外壳（`bb-gui/src/view.rs`，`eframe` 0.38） | 已在 Linux 上编译、链接并通过 `clippy -D warnings`；**尚未在真机上运行** |
 | BLE 字节序（ERand / EDIV / IRK / CSRK） | **未验证** —— 由显式策略开关挡住；用 `bluebridge-cli probe` 判定 |
 | 地址漂移（±1） | **未验证** —— 只支持手动映射，绝不自动映射 |
 | `bluetoothd` 写入时机 | **未验证** —— 目前是直接写入 + 写入后复核 + 不一致则回滚 |

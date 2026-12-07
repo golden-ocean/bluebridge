@@ -28,7 +28,7 @@ every reboot.
 | Windows registry abstraction, conversion, write plan, rollback, dry-run | Implemented and tested through `FakeRegistry` |
 | Windows real registry backend (`bb-windows/src/real.rs`, `winreg`) | Written but **not compiled yet** (needs a Windows build) |
 | **Windows privilege elevation (UAC) + IPC** | **Not implemented.** The Windows side cannot read or write `BTHPORT` through the GUI yet |
-| GUI shell (`bb-gui/src/view.rs`, `eframe` 0.38) | Written against the docs.rs API, **not compiled yet** in the development environment |
+| GUI shell (`bb-gui/src/view.rs`, `eframe` 0.38) | Compiles, links and passes `clippy -D warnings` on Linux; **not yet run on real hardware** |
 | BLE byte order (ERand / EDIV / IRK / CSRK) | **Unverified** — blocked behind explicit policy switches; use `bluebridge-cli probe` to decide |
 | Address drift (±1) | **Unverified** — manual mapping only, never automatic |
 | `bluetoothd` write timing | **Unverified** — currently writes directly, then verifies and rolls back on mismatch |
