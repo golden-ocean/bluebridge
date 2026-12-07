@@ -10,6 +10,15 @@ publish.workspace = true
 
 [dependencies]
 bb-core = { workspace = true }
+# 诊断信息（extra 字段）用 JSON 值表示。
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+# 注册表值可能是密钥：字节序列与定长数组在内存中的擦除。
+zeroize = { workspace = true }
+
+# 真实注册表实现只在 Windows 目标下编译；其余平台不引入该依赖。
+[target.'cfg(windows)'.dependencies]
+winreg = { workspace = true }
 
 [lints]
 workspace = true

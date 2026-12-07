@@ -2,7 +2,8 @@
 # 运行：cargo deny check
 # 说明：
 #   - M1 覆盖 serde / serde_json / thiserror / zeroize；
-#   - M2 新增 age / sha2 / time / proptest，M3 新增 tempfile（dev 依赖）；
+#   - M2 新增 age / sha2 / time / proptest，M3 新增 tempfile（dev 依赖），
+#     M4 新增 winreg（MIT，仅 `cfg(windows)` 目标下引用）；
 #   - **尚未在本机跑过 cargo-deny**（本机无法解压 crate 源码），
 #     必须在真机上执行一次 `cargo deny check`；
 #   - 重要：`Cargo.lock` 是"特性无关"的，`age` 关闭默认 feature 后，

@@ -264,6 +264,23 @@ HKLM\SYSTEM\CurrentControlSet\Services\BTHPORT\Parameters\Keys
 | bluetoothd | **不启停服务**（V5 待验证）；`bb-bluez` 只提供只读状态探测 |
 | 已知限制 | 无法保留原文件属主（不引入 libc / 不使用 `unsafe`）；helper 以 root 运行时新建文件属主为 root。`Trusted` / `Blocked` / `Class` 等非密钥字段一律不写入 |
 
+### 3.6 M4 实现约定（`bb-windows` 已落地）
+
+| 主题 | 约定 |
+| --- | --- |
+| 抽象 | `RegistryReader` / `RegistryWriter` 两个 trait；`FakeRegistry` 内存实现模拟"键名与值名大小写不敏感"并记录写日志，供任意平台测试 |
+| 真实实现 | 仅 `cfg(windows)` 编译，基于 `winreg`（安全封装，本项目不使用 `unsafe`）；读取只走 `enum_keys` / `enum_values`，写入只走 `set_raw_value`（显式类型码与字节），不做隐式类型转换 |
+| 路径 | 键路径 = 布局根键 + 由 `Mac` 渲染的键名；自由文本永不参与路径拼接 |
+| dry-run | `preview` 的泛型约束**不含** `RegistryWriter`，在类型层面无法写注册表 |
+| 备份与回滚 | 写前读出原值登记撤销步骤（覆盖回原值 / 删除新增值 / 删除新建键），失败时逆序回滚；回滚失败会列出路径与原因，提示人工介入 |
+| 复核 | 写入后逐个读回并比对，防止其他进程并发改写 |
+| 字节序分工 | 导出文件保存**源系统字节序列原样**：从 Windows 读 `REG_BINARY` 不做任何反转；反转/字节序只在写入目标系统时由目标侧策略决定。`ediv`（`u16` ↔ `REG_DWORD`）与 `REG_QWORD` 形态的 `ERand` 必须由 `WindowsPolicy` 显式指定，否则 `NeedsVerification` |
+| 设备名 | 默认**不读取**（V9 未验证）；布局里显式开启后才读 `Parameters\Devices\<mac>` 下的值名 |
+| 地址 | `Address` 值只记录到 `extra`，**不做自动映射**（第 5 节） |
+| 快速启动 | 只读 `Session Manager\Power\HiberbootEnabled`，任何失败都返回 `Unknown`（只给警告与指引，不报错） |
+| 结构探测 | `probe_structure` / `render_structure` 输出键路径、值名、类型、长度，**不含任何值**，用于回填 V1/V2 |
+| 已知限制 | 无法在不提权的情况下读 `BTHPORT\Parameters\Keys`；`delete_key` 要求键为空（回滚失败时需人工清理）；不做键重命名（留到 M7） |
+
 ## 4. 字节序与数值转换规则
 
 记号约定：**"字节序列原样"** 指按存储/显示顺序逐字节转十六进制，不做任何反转。
@@ -451,3 +468,4 @@ HKLM\SYSTEM\CurrentControlSet\Services\BTHPORT\Parameters\Keys
 | 2026-12-06 | M0 初稿：格式 v1 草案、字段映射、字节序争议、待验证清单 V1–V12 |
 | 2026-12-07 | M2 定稿：加密封装（写出二进制 age、读入兼容 armor、口令最短 12 字符）、摘要规范化定义（大写十六进制 SHA-256）；实现见 `bb-core` |
 | 2026-12-07 | M3：`bb-bluez` 落地——无损 INI 模型、备份 / 原子写入 / 回滚 / dry-run、`ConversionPolicy` 显式策略；实现约定见 3.5 |
+| 2026-12-07 | M4：`bb-windows` 落地——注册表抽象 + `FakeRegistry`、布局、转换、写入计划 / 回滚 / dry-run、快速启动检测、脱敏结构探测；实现约定见 3.6 |

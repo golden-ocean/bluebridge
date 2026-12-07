@@ -1,15 +1,18 @@
-//! bb-windows：Windows 侧蓝牙配对注册表的读写。
+//! bb-windows：Windows 侧注册表的读取、转换与写入计划。
 //!
 //! 职责边界：
-//! - 定义与平台无关的 `RegistryReader` / `RegistryWriter` 抽象（M4），
-//!   并提供 `FakeRegistry` 内存实现，使跨平台逻辑可在任意平台测试；
-//! - 真实实现仅在 `cfg(windows)` 下编译，读取并转换注册表中的配对密钥；
-//! - 写入只由提权后的帮助进程（bb-helper）执行，本 crate 不做离线 hive 改写。
+//! - 平台无关部分（可在任意平台测试）：注册表抽象 trait、内存实现 [`fake::FakeRegistry`]、
+//!   布局、转换、写入计划与回滚、快速启动检测、脱敏结构探测；
+//! - 平台专属部分（[`real`] 模块，仅 Windows）：把 `winreg` 的原始值搬进本 crate 的类型。
 //!
-//! 当前阶段：M1 骨架；M4 实现 trait、FakeRegistry 与真实读写。
-//!
-//! 待真机验证（docs/formats.md V1/V2/V4）：BTHPORT 键结构、BLE 值清单与类型、
-//! 以 SYSTEM 权限读写的最稳妥方式。
+//! 硬性约束：
+//! - **本期禁止离线改写注册表 hive 文件**；Windows 侧写入只能由 Windows 自己
+//!   在管理员 / SYSTEM 权限下完成（由 `bb-helper` 调起本 crate 的写能力）；
+//! - **dry-run 零写入**：[`preview`] 的泛型约束里没有 [`RegistryWriter`]，
+//!   在类型层面就不可能写注册表；
+//! - 键名只由已校验的 `Mac` 或布局常量构造，自由文本永不参与路径拼接；
+//! - 未经真机验证的转换（EDIV 字节序、ERand 类型与字节序）必须显式指定策略，
+//!   否则返回 [`Error::NeedsVerification`]。
 
 // 库 crate 禁止 unwrap/expect 与标准输出打印（测试除外）。
 #![cfg_attr(
@@ -17,43 +20,48 @@
     deny(clippy::unwrap_used, clippy::expect_used, clippy::print_stdout)
 )]
 
-// 平台隔离：真实实现只在 Windows 编译；其余平台提供空实现以便整体编译与测试。
+pub mod apply;
+pub mod convert;
+pub mod error;
+pub mod fake;
+pub mod faststart;
+pub mod layout;
+pub mod probe;
 #[cfg(windows)]
-mod platform {
-    /// 当前平台的实现标识。
-    pub const PLATFORM: &str = "windows";
-}
+pub mod real;
+pub mod registry;
 
-#[cfg(not(windows))]
-mod platform {
-    /// 当前平台的实现标识（非 Windows 上没有真实注册表实现）。
-    pub const PLATFORM: &str = "unsupported";
-}
+pub use apply::{
+    ApplyFailure, ApplyReport, ChangeKind, DevicePlan, DeviceReport, Mode, RegistryOp, ValueChange,
+    WritePlan, apply, preview,
+};
+pub use convert::{ByteOrder, ErandKind, NumericOrder, WindowsPolicy, device_plan, read_devices};
+pub use error::{Error, Result};
+pub use fake::FakeRegistry;
+pub use faststart::{FastStart, fast_start_status};
+pub use layout::{BleValueNames, ClassicStorage, KeyNameStyle, Layout};
+pub use probe::{EntryKind, StructureEntry, probe_structure, render_structure};
+#[cfg(windows)]
+pub use real::WinRegRegistry;
+pub use registry::{RegistryReader, RegistryValue, RegistryWriter, ValueKind, join_key, normalize};
 
-pub use platform::PLATFORM;
-
-/// 本 crate 在当前平台是否有真实注册表实现。
+/// 本 crate 在当前平台是否有真实实现。
 pub fn is_supported() -> bool {
     cfg!(windows)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{PLATFORM, is_supported};
+    use super::{FakeRegistry, is_supported};
 
     #[test]
     fn support_flag_matches_target() {
-        // 占位测试：非 Windows 平台必须仍可编译并通过测试。
         assert_eq!(is_supported(), cfg!(windows));
     }
 
     #[test]
-    fn platform_label_matches_target() {
-        let expected = if cfg!(windows) {
-            "windows"
-        } else {
-            "unsupported"
-        };
-        assert_eq!(PLATFORM, expected);
+    fn fake_registry_is_usable_everywhere() {
+        let registry = FakeRegistry::new();
+        assert!(!registry.key_exists("HKLM\\Nothing").expect("查询"));
     }
 }
