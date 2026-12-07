@@ -42,6 +42,8 @@
   保证与 `eframe` 同一个 egui 实例）、`render_env_check` 在持有 `inspection()` 借用时
   可变借用向导（先拷成自有数据）、`render_apply` 的 `match` 各分支类型不一致（统一为 `()`）。
 - `bluebridge-cli` 的用法说明此前打印包名 `bb-cli`，改为 `CARGO_BIN_NAME`（`bluebridge-cli`）。
+- 工作区内部依赖此前只写 `path`，被 `cargo deny` 的 `wildcards = "deny"` 判为通配依赖；
+  已为 5 个内部 crate 补上 `version = "0.1.0"`（`Cargo.lock` 不变）。
 - `bb-bluez` 的 `set()` 非穷尽匹配、`list_backups` 与 `SharedFileTransport::new` 的移动顺序错误。
 - 23 处 clippy 警告清零。
 
@@ -64,7 +66,8 @@
   挡住，不会臆测。
 - `bb-windows/src/real.rs` 尚未编译（Windows 目标，本机无法构建）。
   `bb-gui/src/view.rs` 已在 Linux 上编译、链接并通过 clippy，但尚未在真机上运行。
-- `cargo deny check` 尚未实际运行；`deny.toml` 的许可证白名单按锁文件逐包核对后填写。
+- `cargo deny check` 已实际运行并通过（cargo-deny 0.22.3，四项 ok、零告警）；
+  19 个传递依赖的重复版本已逐条列入 `[bans] skip` 并注明理由。
 - macOS 本期不实现，仅保证编译通过。
 - `age` 当前为 0.13，其文档声明 1.0 之前仅供测试用途；升级需单独评估。
 - 不自动映射地址、不自动重命名 BlueZ 目录或注册表键（重命名会丢弃其他状态）。

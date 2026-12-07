@@ -30,7 +30,7 @@
 | 地址漂移（±1） | **未验证** —— 只支持手动映射，绝不自动映射 |
 | `bluetoothd` 写入时机 | **未验证** —— 目前是直接写入 + 写入后复核 + 不一致则回滚 |
 | macOS | 未实现（仅编译检查） |
-| `cargo deny check` | 配置已写，工具尚未运行 |
+| `cargo deny check` | 已实际运行并通过（advisories / bans / licenses / sources 四项 ok，零告警） |
 
 所有未验证项记录在 [`docs/formats.md`](docs/formats.md) 第 6 节（V1–V12）与
 [`docs/compat.md`](docs/compat.md)。**未验证的行为绝不臆测**：代码要么要求显式策略，

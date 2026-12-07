@@ -17,11 +17,17 @@ publish = false
 # 统一依赖版本，避免工作区内出现重复版本。
 # 每个依赖的引入理由见 AGENTS.md「依赖引入」一节。
 [workspace.dependencies]
-bb-core = { path = "crates/bb-core" }
-bb-bluez = { path = "crates/bb-bluez" }
-bb-windows = { path = "crates/bb-windows" }
-bb-transfer = { path = "crates/bb-transfer" }
-bb-helper = { path = "crates/bb-helper" }
+# 工作区内部 crate：path + version 都要写。
+# 只写 path 会被 cargo-deny 的 `[bans] wildcards = "deny"` 判为"通配依赖"
+# （成员 crate 用 `workspace = true` 继承后没有版本要求）。
+# 另一种做法是设 `[bans] allow-wildcard-paths = true`，但那会连带放过
+# 将来"忘了写版本"的新依赖，所以这里选择显式写版本。
+# 版本必须与各 crate 的 `version.workspace = true`（0.1.0）一致。
+bb-core = { path = "crates/bb-core", version = "0.1.0" }
+bb-bluez = { path = "crates/bb-bluez", version = "0.1.0" }
+bb-windows = { path = "crates/bb-windows", version = "0.1.0" }
+bb-transfer = { path = "crates/bb-transfer", version = "0.1.0" }
+bb-helper = { path = "crates/bb-helper", version = "0.1.0" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

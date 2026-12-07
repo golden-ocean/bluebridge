@@ -33,7 +33,7 @@ every reboot.
 | Address drift (±1) | **Unverified** — manual mapping only, never automatic |
 | `bluetoothd` write timing | **Unverified** — currently writes directly, then verifies and rolls back on mismatch |
 | macOS | Not implemented (compile check only) |
-| `cargo deny check` | Configuration written; the tool has not been run yet |
+| `cargo deny check` | Runs green (advisories / bans / licenses / sources), no warnings |
 
 All unverified items are tracked in [`docs/formats.md`](docs/formats.md) section 6 (V1–V12) and
 [`docs/compat.md`](docs/compat.md). Unverified behaviour is **never guessed**: the code either
