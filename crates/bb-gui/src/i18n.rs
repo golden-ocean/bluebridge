@@ -114,11 +114,31 @@ pub enum Msg {
     ButtonNext,
     /// 按钮：取消。
     ButtonCancel,
+    /// 地址映射：标题。
+    MappingTitle,
+    /// 地址映射：说明（为何需要手动映射）。
+    MappingHint,
+    /// 地址映射：没有映射。
+    MappingNone,
+    /// 地址映射：漂移候选提示。
+    MappingDriftCandidates,
+    /// 地址映射：加入失败。
+    MappingInvalid,
+    /// 指纹探测：标题。
+    ProbeTitle,
+    /// 指纹探测：说明。
+    ProbeHint,
+    /// 指纹探测：没有结果。
+    ProbeNone,
+    /// 指纹探测：敏感提示。
+    ProbeSensitive,
+    /// 指纹探测：按钮。
+    ProbeRun,
 }
 
 impl Msg {
     /// 全部条目（测试用：保证每条在每种语言下都有文案）。
-    pub const ALL: [Msg; 38] = [
+    pub const ALL: [Msg; 48] = [
         Msg::AppTitle,
         Msg::StepEnvCheck,
         Msg::StepDirection,
@@ -157,6 +177,16 @@ impl Msg {
         Msg::ButtonBack,
         Msg::ButtonNext,
         Msg::ButtonCancel,
+        Msg::MappingTitle,
+        Msg::MappingHint,
+        Msg::MappingNone,
+        Msg::MappingDriftCandidates,
+        Msg::MappingInvalid,
+        Msg::ProbeTitle,
+        Msg::ProbeHint,
+        Msg::ProbeNone,
+        Msg::ProbeSensitive,
+        Msg::ProbeRun,
     ];
 }
 
@@ -229,6 +259,24 @@ fn english(msg: Msg) -> &'static str {
         Msg::ButtonBack => "Back",
         Msg::ButtonNext => "Next",
         Msg::ButtonCancel => "Cancel",
+        Msg::MappingTitle => "Address mapping",
+        Msg::MappingHint => {
+            "A device may appear under a different address on the other system. BlueBridge never guesses: add an explicit mapping if the addresses differ."
+        }
+        Msg::MappingNone => "No address mapping is set.",
+        Msg::MappingDriftCandidates => {
+            "Possible drift candidates (unverified, review before adding):"
+        }
+        Msg::MappingInvalid => "That mapping is not valid.",
+        Msg::ProbeTitle => "Key fingerprints",
+        Msg::ProbeHint => {
+            "Fingerprints are irreversible and contain no key material. Run this on both systems and compare the values to decide the byte-order policy."
+        }
+        Msg::ProbeNone => "No fingerprints to show.",
+        Msg::ProbeSensitive => {
+            "Fingerprints can still confirm whether two keys are equal. Do not paste them into public issues."
+        }
+        Msg::ProbeRun => "Compute fingerprints",
     }
 }
 
@@ -275,6 +323,20 @@ fn chinese(msg: Msg) -> &'static str {
         Msg::ButtonBack => "返回",
         Msg::ButtonNext => "下一步",
         Msg::ButtonCancel => "取消",
+        Msg::MappingTitle => "地址映射",
+        Msg::MappingHint => {
+            "同一台设备在另一个系统里可能以不同地址出现。BlueBridge 绝不猜测：地址不同时请显式添加映射。"
+        }
+        Msg::MappingNone => "当前没有设置地址映射。",
+        Msg::MappingDriftCandidates => "可能的漂移候选（未经真机验证，请自行核对后再添加）：",
+        Msg::MappingInvalid => "该映射不合法。",
+        Msg::ProbeTitle => "密钥指纹",
+        Msg::ProbeHint => {
+            "指纹不可逆，不含任何密钥内容。请在两个系统上各运行一次，逐行比对数值以确定字节序策略。"
+        }
+        Msg::ProbeNone => "没有可显示的指纹。",
+        Msg::ProbeSensitive => "指纹仍可用于确认两把密钥是否相同，请勿贴到公开 issue。",
+        Msg::ProbeRun => "计算指纹",
     }
 }
 

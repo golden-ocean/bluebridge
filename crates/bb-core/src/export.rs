@@ -212,7 +212,7 @@ mod tests {
             pin_length: Some(0),
         };
         let ble = BleKeys {
-            ltk: Ltk::from_bytes([0x22; 16]),
+            ltk: Some(Ltk::from_bytes([0x22; 16])),
             irk: None,
             csrk: None,
             ediv: 0,

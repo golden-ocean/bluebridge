@@ -311,6 +311,21 @@ HKLM\SYSTEM\CurrentControlSet\Services\BTHPORT\Parameters\Keys
 | 字体 | 运行时探测系统 CJK 字体（白名单路径 + 大小上限），不内嵌子集；找不到则回退英文并提示 |
 | 未验证提示 | 环境检视结果与下一步指引都会带上"未经真机验证"提示（V1/V2/V5/V10/V11/V12） |
 
+### 3.9 M7 实现约定（反向链路、BLE 完整、地址映射、指纹探测）
+
+| 主题 | 约定 |
+| --- | --- |
+| 反向（Linux → Windows） | 与正向对称：Linux 侧 `read_device` 导出 → Windows 侧 `device_plan_for` + `apply` 写入注册表。`bb-helper` 的 Windows `imp` 已有完整实现；**唯一缺口是 UAC 提权 + 管道 IPC**（需要命名管道，见 3.8） |
+| 无 LTK 的 BLE 设备 | `BleKeys.ltk` 改为 `Option`；约束是 `ltk`/`irk`/`csrk` **至少有一个**（`BleKeys::has_any_key` + `ExportFile::validate` 强制）。导入时**不写** `[LongTermKey]` 及其附属的 `EncSize`/`EDiv`/`Rand`；目标侧已有 LTK 时**绝不删除**（只警告） |
+| 手动地址映射 | `bb_core::AddressMap`（`file_mac` → `local_mac`）。**只接受用户显式输入，绝不自动映射**。校验拒绝自映射、重复目标、链式映射（两个方向都拦）。查找顺序：映射 → 自身 `mac` → `alias_macs` |
+| 不做重命名 | 即使通过映射 / 别名命中了已存在的 BlueZ 目录或注册表键，也**只写那个位置，不改名**。目录 / 键重命名会丢弃其中的其他状态，属破坏性操作，需用户手工处理 |
+| 漂移候选 | `bb_core::drift_candidates` 给出"整体 ±1"与"末字节 ±1"两组候选，**仅写入 `extra.*.drift_candidates` 供人工判断**，从不进入 `alias_macs` |
+| 指纹（V3 判定工具） | `bb_core::probe`：`SHA-256(域前缀 ‖ 字段标签 ‖ 字节)` 取前 8 字节 → 16 位大写十六进制。**摘要输入不含"候选解释"标签**——否则 A 侧 `as_is` 与 B 侧 `reversed` 永远不可比，跨系统比对就失效了 |
+| 指纹用法 | 在两个系统各跑 `bluebridge-cli probe`，逐行比对；值相等的那一对即该设备所需的策略。指纹**不可逆但仍属敏感**（足以确认两把密钥是否相同），只用于用户自己比对，不要贴到公开 issue |
+| probe 不需要策略 | 两侧的 `probe` 都把所有候选解释各算一个指纹，**不依赖** `ConversionPolicy` / `WindowsPolicy`——策略正是它要帮忙确定的东西 |
+| probe 零写入 | 只用 `RegistryReader` / `read_info_doc`；`bb-helper` 的 `ProbeKeys` 是独立只读操作 |
+| 协议 | `Operation::ProbeKeys`（响应只含 `DeviceProbeSummary`）；`HelperRequest.mapping`（`AddressMap`，`deny_unknown_fields`）。特权进程收到映射后先 `validate()` 再使用 |
+
 ## 4. 字节序与数值转换规则
 
 记号约定：**"字节序列原样"** 指按存储/显示顺序逐字节转十六进制，不做任何反转。
@@ -501,3 +516,4 @@ HKLM\SYSTEM\CurrentControlSet\Services\BTHPORT\Parameters\Keys
 | 2026-12-07 | M4：`bb-windows` 落地——注册表抽象 + `FakeRegistry`、布局、转换、写入计划 / 回滚 / dry-run、快速启动检测、脱敏结构探测；实现约定见 3.6 |
 | 2026-12-07 | M5：`bb-transfer`（文件名规则、指纹、共享文件 / 手动文件传输）与 `bb-helper`（最小接口的特权帮助程序协议）；实现约定见 3.7 |
 | 2026-12-07 | M6（1/2）：`bb-gui` 向导状态机、中英文、字体方案、后端抽象与 `pkexec` 提权调用；实现约定见 3.8 |
+| 2026-12-07 | M7：反向链路、BLE 完整（可选 LTK）、手动地址映射、密钥指纹探测（`probe`）；实现约定见 3.9 |

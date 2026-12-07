@@ -27,15 +27,18 @@ pub struct WriteOutcome {
 pub mod imp {
     use bb_bluez::{
         ChangeKind, ConversionPolicy, DevicePlan, INFO_FILE_NAME, ServiceStatus, StateDir,
-        WritePlan, apply, bluetoothd_status, list_backups, preview, read_device, read_info_doc,
-        restore,
+        WritePlan, apply, bluetoothd_status, list_backups, preview, probe_info, read_device,
+        read_info_doc, restore,
     };
-    use bb_core::{Device, ExportFile, Mac};
+    use bb_core::{AddressMap, Device, ExportFile, Mac};
     use bb_windows::WindowsPolicy;
 
     use super::WriteOutcome;
     use crate::error::{Error, Result};
-    use crate::protocol::{ChangeSummary, DeviceSummary, Inspection, WriteSummary};
+    use crate::protocol::{
+        ChangeSummary, DeviceProbeSummary, DeviceSummary, FingerprintSummary, Inspection,
+        WriteSummary,
+    };
 
     /// 把底层错误转成统一的平台错误（底层库已保证脱敏）。
     fn platform_error(error: impl std::fmt::Display) -> Error {
@@ -171,6 +174,7 @@ pub mod imp {
         export: &ExportFile,
         policy: &ConversionPolicy,
         _windows_policy: &WindowsPolicy,
+        mapping: &AddressMap,
         dry_run: bool,
     ) -> Result<WriteOutcome> {
         let state = state_dir()?;
@@ -181,6 +185,10 @@ pub mod imp {
                 local: local.to_string(),
             });
         }
+        // 映射来自不可信输入：先整体自检再使用。
+        mapping
+            .validate()
+            .map_err(|error| Error::Platform(error.to_string()))?;
 
         let items = export
             .devices
@@ -190,7 +198,7 @@ pub mod imp {
                 policy: policy.clone(),
             })
             .collect::<Vec<_>>();
-        let plan = WritePlan::new(local, items);
+        let plan = WritePlan::with_mapping(local, items, mapping.clone());
 
         let result = if dry_run {
             preview(&state, &plan)
@@ -233,6 +241,43 @@ pub mod imp {
         Ok(latest.path.display().to_string())
     }
 
+    /// 密钥指纹探测：读本机 `info` 的原始值，输出**不可逆指纹**。
+    pub fn probe_keys(requested: Option<Mac>) -> Result<Vec<DeviceProbeSummary>> {
+        let state = state_dir()?;
+        let adapter = resolve_adapter(&state, requested)?;
+        let mut out = Vec::new();
+        for device_mac in state.list_devices(&adapter).map_err(platform_error)? {
+            let Some(dir) = state
+                .find_device_dir(&adapter, &device_mac)
+                .map_err(platform_error)?
+            else {
+                continue;
+            };
+            let Some(doc) = read_info_doc(&dir.join(INFO_FILE_NAME)).map_err(platform_error)?
+            else {
+                continue;
+            };
+            let probe = probe_info(&doc, &device_mac).map_err(platform_error)?;
+            if probe.fingerprints.is_empty() {
+                continue;
+            }
+            out.push(DeviceProbeSummary {
+                mac: probe.mac,
+                fingerprints: probe
+                    .fingerprints
+                    .iter()
+                    .map(|print| FingerprintSummary {
+                        field: print.field.label().to_string(),
+                        interpretation: print.interpretation.label().to_string(),
+                        value: print.value.clone(),
+                    })
+                    .collect(),
+            });
+        }
+        out.sort_by_key(|probe| probe.mac);
+        Ok(out)
+    }
+
     /// 结构探测仅适用于 Windows 注册表。
     pub fn probe_structure() -> Result<String> {
         Err(Error::Unsupported(
@@ -244,15 +289,19 @@ pub mod imp {
 #[cfg(windows)]
 pub mod imp {
     use bb_bluez::ConversionPolicy;
-    use bb_core::{Device, ExportFile, Mac};
+    use bb_core::{AddressMap, Device, ExportFile, Mac};
     use bb_windows::{
         ChangeKind, FastStart, Layout, RegistryReader, WinRegRegistry, WindowsPolicy, WritePlan,
-        apply, device_plan, fast_start_status, preview, read_devices, render_structure,
+        apply, device_plan_for, fast_start_status, preview, probe_devices, read_devices,
+        render_structure, resolve_target,
     };
 
     use super::WriteOutcome;
     use crate::error::{Error, Result};
-    use crate::protocol::{ChangeSummary, DeviceSummary, Inspection, WriteSummary};
+    use crate::protocol::{
+        ChangeSummary, DeviceProbeSummary, DeviceSummary, FingerprintSummary, Inspection,
+        WriteSummary,
+    };
 
     /// 把底层错误转成统一的平台错误（底层库已保证脱敏）。
     fn platform_error(error: impl std::fmt::Display) -> Error {
@@ -392,6 +441,7 @@ pub mod imp {
         export: &ExportFile,
         _linux_policy: &ConversionPolicy,
         windows_policy: &WindowsPolicy,
+        mapping: &AddressMap,
         dry_run: bool,
     ) -> Result<WriteOutcome> {
         let layout = Layout::unverified_default();
@@ -403,13 +453,22 @@ pub mod imp {
                 local: local.to_string(),
             });
         }
+        // 映射来自不可信输入：先整体自检再使用。
+        mapping
+            .validate()
+            .map_err(|error| Error::Platform(error.to_string()))?;
 
-        let items = export
-            .devices
-            .iter()
-            .map(|device| device_plan(&layout, &local, device, windows_policy))
-            .collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(platform_error)?;
+        let mut items = Vec::with_capacity(export.devices.len());
+        for device in &export.devices {
+            // 优先写入本机已存在的（映射 / 别名地址的）键；都不存在则按文件地址新建。
+            let target = resolve_target(&registry, &layout, &local, device, mapping)
+                .map_err(platform_error)?
+                .unwrap_or_else(|| mapping.resolve(&device.mac));
+            items.push(
+                device_plan_for(&layout, &local, device, target, windows_policy)
+                    .map_err(platform_error)?,
+            );
+        }
         let plan = WritePlan::new(local, layout.adapter_key(&local), items);
 
         let result = if dry_run {
@@ -451,17 +510,40 @@ pub mod imp {
             .map_err(platform_error)?;
         Ok(render_structure(&entries))
     }
+
+    /// 密钥指纹探测：读注册表原始值，输出**不可逆指纹**（用于回填 V3）。
+    pub fn probe_keys(requested: Option<Mac>) -> Result<Vec<DeviceProbeSummary>> {
+        let layout = Layout::unverified_default();
+        let registry = WinRegRegistry::new();
+        let adapter = resolve_adapter(&registry, &layout, requested)?;
+        let probes = probe_devices(&registry, &layout, &adapter).map_err(platform_error)?;
+        Ok(probes
+            .into_iter()
+            .map(|probe| DeviceProbeSummary {
+                mac: probe.mac,
+                fingerprints: probe
+                    .fingerprints
+                    .iter()
+                    .map(|print| FingerprintSummary {
+                        field: print.field.label().to_string(),
+                        interpretation: print.interpretation.label().to_string(),
+                        value: print.value.clone(),
+                    })
+                    .collect(),
+            })
+            .collect())
+    }
 }
 
 #[cfg(not(any(target_os = "linux", windows)))]
 pub mod imp {
     use bb_bluez::ConversionPolicy;
-    use bb_core::{Device, ExportFile, Mac};
+    use bb_core::{AddressMap, Device, ExportFile, Mac};
     use bb_windows::WindowsPolicy;
 
     use super::WriteOutcome;
     use crate::error::{Error, Result};
-    use crate::protocol::Inspection;
+    use crate::protocol::{DeviceProbeSummary, Inspection};
 
     const MESSAGE: &str = "当前平台没有系统蓝牙状态的读写实现（本期只支持 Windows 与 Linux）";
 
@@ -485,6 +567,7 @@ pub mod imp {
         _export: &ExportFile,
         _linux_policy: &ConversionPolicy,
         _windows_policy: &WindowsPolicy,
+        _mapping: &AddressMap,
         _dry_run: bool,
     ) -> Result<WriteOutcome> {
         Err(Error::Unsupported(MESSAGE))
@@ -497,6 +580,11 @@ pub mod imp {
 
     /// 不支持。
     pub fn probe_structure() -> Result<String> {
+        Err(Error::Unsupported(MESSAGE))
+    }
+
+    /// 不支持。
+    pub fn probe_keys(_requested: Option<Mac>) -> Result<Vec<DeviceProbeSummary>> {
         Err(Error::Unsupported(MESSAGE))
     }
 }

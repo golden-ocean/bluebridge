@@ -19,6 +19,7 @@
 pub mod convert;
 pub mod error;
 pub mod ini;
+pub mod probe;
 pub mod report;
 pub mod service;
 pub mod store;
@@ -30,6 +31,7 @@ pub use convert::{
 };
 pub use error::{Error, Result};
 pub use ini::{Eol, InfoDoc, SetOutcome};
+pub use probe::{DeviceProbe, probe_info, render_probe};
 pub use report::{ApplyFailure, ApplyReport, Backup, ChangeKind, DeviceReport, FieldChange};
 pub use service::{ServiceStatus, bluetoothd_status};
 pub use store::{BACKUP_SUFFIX, INFO_FILE_NAME, StateDir};

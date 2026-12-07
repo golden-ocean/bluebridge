@@ -103,6 +103,8 @@ pub struct Wizard {
     source_export: Option<ExportFile>,
     preview: Option<WriteOutcome>,
     result: Option<WriteOutcome>,
+    mapping: bb_core::AddressMap,
+    probe: Option<Vec<bb_helper::DeviceProbeSummary>>,
     notes: Vec<String>,
     error: Option<String>,
 }
@@ -122,6 +124,8 @@ impl std::fmt::Debug for Wizard {
             .field("has_source_export", &self.source_export.is_some())
             .field("has_preview", &self.preview.is_some())
             .field("has_result", &self.result.is_some())
+            .field("mapping_len", &self.mapping.len())
+            .field("has_probe", &self.probe.is_some())
             .field("error", &self.error)
             .finish_non_exhaustive()
     }
@@ -141,6 +145,8 @@ impl Wizard {
             source_export: None,
             preview: None,
             result: None,
+            mapping: bb_core::AddressMap::new(),
+            probe: None,
             notes: Vec::new(),
             error: None,
         }
@@ -206,6 +212,54 @@ impl Wizard {
         self.error.as_deref()
     }
 
+    /// 当前地址映射。
+    pub fn mapping(&self) -> &bb_core::AddressMap {
+        &self.mapping
+    }
+
+    /// 最近一次指纹探测结果（**只含不可逆指纹**）。
+    pub fn probe(&self) -> Option<&[bb_helper::DeviceProbeSummary]> {
+        self.probe.as_deref()
+    }
+
+    /// 加入一条地址映射（文件地址 → 本机地址）。
+    ///
+    /// 只能由用户显式给出：漂移规律未经真机验证（docs/formats.md V8），
+    /// 自动猜测会把密钥写到错误的设备上。
+    pub fn add_mapping(&mut self, from: Mac, to: Mac) -> Result<()> {
+        self.mapping.insert(from, to).map_err(Error::Core)
+    }
+
+    /// 移除一条地址映射。
+    pub fn remove_mapping(&mut self, from: &Mac) -> Option<Mac> {
+        self.mapping.remove(from)
+    }
+
+    /// 清空地址映射。
+    pub fn clear_mapping(&mut self) {
+        self.mapping = bb_core::AddressMap::new();
+    }
+
+    /// 某台设备的漂移候选（仅供人工判断，**绝不自动采用**）。
+    pub fn drift_candidates(&self, address: &Mac) -> Vec<Mac> {
+        bb_core::drift_candidates(address)
+    }
+
+    /// 计算本机密钥指纹（只读，零写入）。
+    pub fn run_probe<B: Backend>(&mut self, backend: &mut B) -> Result<()> {
+        self.error = None;
+        match backend.probe_keys(self.adapter) {
+            Ok(probes) => {
+                self.probe = Some(probes);
+                Ok(())
+            }
+            Err(error) => {
+                self.error = Some(error.to_string());
+                Err(error)
+            }
+        }
+    }
+
     /// 第一步：环境检查。只给警告与指引，不因环境问题直接失败。
     pub fn start<B: Backend>(&mut self, backend: &mut B) -> Result<()> {
         self.step = Step::EnvCheck;
@@ -262,6 +316,9 @@ impl Wizard {
         self.source_export = None;
         self.preview = None;
         self.result = None;
+        self.probe = None;
+        // 换方向时清空映射：映射是"文件地址 → 本机地址"，换了方向语义就变了。
+        self.mapping = bb_core::AddressMap::new();
         self.step = Step::Devices;
         Ok(())
     }
@@ -389,7 +446,7 @@ impl Wizard {
             return Err(Error::Unsupported("只有导入方向需要预览差异"));
         }
         let export = self.build_export()?;
-        let outcome = backend.preview_write(&export, policies)?;
+        let outcome = backend.preview_write(&export, policies, &self.mapping)?;
         self.preview = Some(outcome);
         self.step = Step::Preview;
         Ok(())
@@ -421,7 +478,7 @@ impl Wizard {
         let export = self.build_export()?;
 
         let outcome = match self.direction {
-            Some(Direction::Import) => backend.apply_write(&export, policies)?,
+            Some(Direction::Import) => backend.apply_write(&export, policies, &self.mapping)?,
             Some(Direction::Export) => {
                 let dir = shared_dir.ok_or(Error::Unsupported("导出需要指定共享分区目录"))?;
                 let stored = backend.save_export(dir, &export, passphrase)?;
@@ -530,6 +587,8 @@ mod tests {
         preview_calls: usize,
         apply_calls: usize,
         saved: Vec<PathBuf>,
+        /// 最近一次写入调用收到的映射条目数（断言映射真的传下去了）。
+        last_mapping_len: usize,
     }
 
     impl FakeBackend {
@@ -548,6 +607,7 @@ mod tests {
                 preview_calls: 0,
                 apply_calls: 0,
                 saved: Vec::new(),
+                last_mapping_len: 0,
             }
         }
     }
@@ -596,8 +656,10 @@ mod tests {
             &mut self,
             _export: &ExportFile,
             _policies: &Policies,
+            mapping: &bb_core::AddressMap,
         ) -> Result<WriteOutcome> {
             self.preview_calls += 1;
+            self.last_mapping_len = mapping.len();
             Ok(WriteOutcome {
                 summary: WriteSummary {
                     dry_run: true,
@@ -613,8 +675,10 @@ mod tests {
             &mut self,
             _export: &ExportFile,
             _policies: &Policies,
+            mapping: &bb_core::AddressMap,
         ) -> Result<WriteOutcome> {
             self.apply_calls += 1;
+            self.last_mapping_len = mapping.len();
             Ok(WriteOutcome {
                 summary: WriteSummary {
                     dry_run: false,
@@ -624,6 +688,20 @@ mod tests {
                 },
                 error: None,
             })
+        }
+
+        fn probe_keys(
+            &mut self,
+            _adapter: Option<Mac>,
+        ) -> Result<Vec<bb_helper::DeviceProbeSummary>> {
+            Ok(vec![bb_helper::DeviceProbeSummary {
+                mac: mac("11:22:33:44:55:66"),
+                fingerprints: vec![bb_helper::FingerprintSummary {
+                    field: "irk".to_string(),
+                    interpretation: "as_is".to_string(),
+                    value: "0123456789ABCDEF".to_string(),
+                }],
+            }])
         }
     }
 
@@ -841,5 +919,127 @@ mod tests {
         assert_eq!(Step::NextSteps.index(), 6);
         assert_eq!(Step::EnvCheck.previous(), Step::EnvCheck);
         assert_eq!(Step::Preview.previous(), Step::Devices);
+    }
+
+    // ---- M7：地址映射与指纹探测 ----
+
+    #[test]
+    fn mapping_starts_empty() {
+        let wizard = Wizard::new(Language::English);
+        assert!(wizard.mapping().is_empty());
+        assert!(wizard.probe().is_none());
+    }
+
+    #[test]
+    fn add_and_remove_mapping() {
+        let mut wizard = Wizard::new(Language::English);
+        let from = mac("11:22:33:44:55:66");
+        let to = mac("11:22:33:44:55:67");
+        wizard.add_mapping(from, to).expect("合法映射");
+        assert_eq!(wizard.mapping().len(), 1);
+        assert_eq!(wizard.mapping().resolve(&from), to);
+
+        assert!(wizard.remove_mapping(&from).is_some());
+        assert!(wizard.mapping().is_empty());
+    }
+
+    #[test]
+    fn self_mapping_is_rejected() {
+        let mut wizard = Wizard::new(Language::English);
+        let address = mac("11:22:33:44:55:66");
+        assert!(wizard.add_mapping(address, address).is_err());
+        assert!(wizard.mapping().is_empty());
+    }
+
+    #[test]
+    fn duplicate_target_is_rejected() {
+        let mut wizard = Wizard::new(Language::English);
+        let target = mac("11:22:33:44:55:67");
+        wizard
+            .add_mapping(mac("11:22:33:44:55:66"), target)
+            .expect("第一条");
+        assert!(
+            wizard
+                .add_mapping(mac("11:22:33:44:55:68"), target)
+                .is_err()
+        );
+        assert_eq!(wizard.mapping().len(), 1);
+    }
+
+    #[test]
+    fn changing_direction_clears_mapping() {
+        let mut backend = FakeBackend::new(vec![mac("AA:BB:CC:DD:EE:FF")], Vec::new());
+        let mut wizard = Wizard::new(Language::English);
+        wizard.start(&mut backend).expect("环境检查");
+        wizard
+            .add_mapping(mac("11:22:33:44:55:66"), mac("11:22:33:44:55:67"))
+            .expect("映射");
+        assert_eq!(wizard.mapping().len(), 1);
+
+        wizard.choose_direction(Direction::Import).expect("选方向");
+        assert!(
+            wizard.mapping().is_empty(),
+            "换方向必须清空映射：文件地址→本机地址的语义随方向改变"
+        );
+    }
+
+    #[test]
+    fn drift_candidates_are_suggestions_only() {
+        let wizard = Wizard::new(Language::English);
+        let address = mac("11:22:33:44:55:66");
+        let candidates = wizard.drift_candidates(&address);
+        assert!(candidates.contains(&mac("11:22:33:44:55:67")));
+        // 绝不自动采用：映射仍为空。
+        assert!(wizard.mapping().is_empty());
+    }
+
+    #[test]
+    fn run_probe_stores_fingerprints_only() {
+        let mut backend = FakeBackend::new(vec![mac("AA:BB:CC:DD:EE:FF")], Vec::new());
+        let mut wizard = Wizard::new(Language::English);
+        wizard.start(&mut backend).expect("环境检查");
+        wizard.run_probe(&mut backend).expect("探测");
+
+        let probes = wizard.probe().expect("必须有结果");
+        assert_eq!(probes.len(), 1);
+        for print in &probes[0].fingerprints {
+            assert_eq!(print.value.len(), 16, "指纹必须是 16 位十六进制");
+        }
+        // 探测是只读的：不得产生预览或写入调用。
+        assert_eq!(backend.preview_calls, 0);
+        assert_eq!(backend.apply_calls, 0);
+    }
+
+    #[test]
+    fn mapping_is_passed_to_write() {
+        // 映射必须真的传到写入调用（否则映射只是摆设）。
+        let mut backend = FakeBackend::new(vec![mac("AA:BB:CC:DD:EE:FF")], Vec::new());
+        backend.export = Some(
+            bb_core::new_export(
+                Adapter {
+                    mac: mac("AA:BB:CC:DD:EE:FF"),
+                    name: None,
+                },
+                vec![device("11:22:33:44:55:66", [0x11; 16])],
+                bb_core::SourceOs::Windows,
+                "0.1.0-test",
+                None,
+            )
+            .expect("构造"),
+        );
+
+        let mut wizard = Wizard::new(Language::English);
+        wizard.start(&mut backend).expect("环境检查");
+        wizard.choose_direction(Direction::Import).expect("方向");
+        wizard
+            .load_devices(&mut backend, &policies(), Some(Path::new("/fake")), None)
+            .expect("载入");
+        wizard
+            .add_mapping(mac("11:22:33:44:55:66"), mac("11:22:33:44:55:67"))
+            .expect("映射");
+        wizard.select_all();
+        wizard.run_preview(&mut backend, &policies()).expect("预览");
+        assert_eq!(backend.preview_calls, 1);
+        assert_eq!(backend.last_mapping_len, 1, "映射必须传给预览");
     }
 }

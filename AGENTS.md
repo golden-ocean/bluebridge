@@ -81,6 +81,7 @@
 | `tempfile` | 临时目录：bb-bluez 用它模拟 `/var/lib/bluetooth` 做写入 / 回滚 / dry-run 测试（dev 依赖） | M3 | MIT OR Apache-2.0 |
 | `winreg` | Windows 注册表访问（安全封装，不引入 `unsafe`）。仅 `bb-windows` 在 `cfg(windows)` 目标下引用 | M4 | MIT |
 | `anyhow` | 应用层错误（`bb-cli` / `bb-gui`） | M5 | MIT OR Apache-2.0 |
+| `sha2` | 导出文件 payload 摘要（M2）与密钥指纹（M7） | M2/M7 | MIT OR Apache-2.0 |
 | `eframe` | 图形界面（egui/eframe 0.38，默认 wgpu 后端，不依赖 WebView）。仅 `bb-gui` 引用 | M6 | MIT OR Apache-2.0 |
 
 关于 `eframe` 的许可证义务：egui 内嵌的默认字体（`epaint_default_fonts`）许可证为

@@ -15,9 +15,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use bb_bluez::ConversionPolicy;
-use bb_core::{Device, ExportFile, Mac};
+use bb_core::{AddressMap, Device, ExportFile, Mac};
 use bb_helper::{
-    HelperRequest, HelperResponse, Inspection, Operation, PROTOCOL_VERSION, WriteSummary,
+    DeviceProbeSummary, HelperRequest, HelperResponse, Inspection, Operation, PROTOCOL_VERSION,
+    WriteSummary,
 };
 use bb_transfer::{Fingerprint, SharedFileTransport, Stored, Transport, export_name};
 use bb_windows::WindowsPolicy;
@@ -82,10 +83,23 @@ pub trait Backend {
     ) -> Result<Stored>;
 
     /// 预览写入（零写入）。
-    fn preview_write(&mut self, export: &ExportFile, policies: &Policies) -> Result<WriteOutcome>;
+    fn preview_write(
+        &mut self,
+        export: &ExportFile,
+        policies: &Policies,
+        mapping: &AddressMap,
+    ) -> Result<WriteOutcome>;
 
     /// 实际写入（先备份、失败回滚）。
-    fn apply_write(&mut self, export: &ExportFile, policies: &Policies) -> Result<WriteOutcome>;
+    fn apply_write(
+        &mut self,
+        export: &ExportFile,
+        policies: &Policies,
+        mapping: &AddressMap,
+    ) -> Result<WriteOutcome>;
+
+    /// 计算本机密钥指纹（**只含不可逆指纹，不含密钥**）。
+    fn probe_keys(&mut self, adapter: Option<Mac>) -> Result<Vec<DeviceProbeSummary>>;
 }
 
 /// 特权帮助程序的调用方式。
@@ -204,6 +218,7 @@ impl HelperBackend {
         adapter: Option<Mac>,
         export: Option<ExportFile>,
         policies: &Policies,
+        mapping: Option<&AddressMap>,
         dry_run: bool,
     ) -> HelperRequest {
         HelperRequest {
@@ -214,6 +229,7 @@ impl HelperBackend {
             export,
             linux_policy: Some(policies.linux.clone()),
             windows_policy: Some(policies.windows.clone()),
+            mapping: mapping.cloned(),
             dry_run,
         }
     }
@@ -223,6 +239,7 @@ impl HelperBackend {
         &mut self,
         export: &ExportFile,
         policies: &Policies,
+        mapping: &AddressMap,
         dry_run: bool,
     ) -> Result<WriteOutcome> {
         let request = Self::request(
@@ -230,6 +247,7 @@ impl HelperBackend {
             Some(export.adapter.mac),
             Some(export.clone()),
             policies,
+            Some(mapping),
             dry_run,
         );
         let response = self.helper.call(&request)?;
@@ -245,7 +263,14 @@ impl HelperBackend {
 
 impl Backend for HelperBackend {
     fn inspect(&mut self) -> Result<Inspection> {
-        let request = Self::request(Operation::Inspect, None, None, &Policies::default(), false);
+        let request = Self::request(
+            Operation::Inspect,
+            None,
+            None,
+            &Policies::default(),
+            None,
+            false,
+        );
         let response = self.helper.call(&request)?;
         if !response.ok {
             return Err(Error::HelperRejected(
@@ -258,7 +283,7 @@ impl Backend for HelperBackend {
     }
 
     fn read_state(&mut self, adapter: Option<Mac>, policies: &Policies) -> Result<Vec<Device>> {
-        let request = Self::request(Operation::ReadState, adapter, None, policies, false);
+        let request = Self::request(Operation::ReadState, adapter, None, policies, None, false);
         let response = self.helper.call(&request)?;
         if !response.ok {
             return Err(Error::HelperRejected(
@@ -299,12 +324,40 @@ impl Backend for HelperBackend {
         Ok(transport.put(&name, &bytes)?)
     }
 
-    fn preview_write(&mut self, export: &ExportFile, policies: &Policies) -> Result<WriteOutcome> {
-        self.write(export, policies, true)
+    fn preview_write(
+        &mut self,
+        export: &ExportFile,
+        policies: &Policies,
+        mapping: &AddressMap,
+    ) -> Result<WriteOutcome> {
+        self.write(export, policies, mapping, true)
     }
 
-    fn apply_write(&mut self, export: &ExportFile, policies: &Policies) -> Result<WriteOutcome> {
-        self.write(export, policies, false)
+    fn apply_write(
+        &mut self,
+        export: &ExportFile,
+        policies: &Policies,
+        mapping: &AddressMap,
+    ) -> Result<WriteOutcome> {
+        self.write(export, policies, mapping, false)
+    }
+
+    fn probe_keys(&mut self, adapter: Option<Mac>) -> Result<Vec<DeviceProbeSummary>> {
+        let request = Self::request(
+            Operation::ProbeKeys,
+            adapter,
+            None,
+            &Policies::default(),
+            None,
+            false,
+        );
+        let response = self.helper.call(&request)?;
+        if !response.ok {
+            return Err(Error::HelperRejected(
+                response.error.unwrap_or_else(|| "未知错误".to_string()),
+            ));
+        }
+        Ok(response.probe.unwrap_or_default())
     }
 }
 
@@ -375,7 +428,7 @@ mod tests {
         .expect("构造");
         assert!(
             backend
-                .preview_write(&export, &Policies::default())
+                .preview_write(&export, &Policies::default(), &AddressMap::new())
                 .is_err()
         );
     }
@@ -474,6 +527,7 @@ mod tests {
             export: None,
             linux_policy: None,
             windows_policy: None,
+            mapping: None,
             dry_run: false,
         };
         assert!(matches!(helper.call(&request), Err(Error::Unsupported(_))));

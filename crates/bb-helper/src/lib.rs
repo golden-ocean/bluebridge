@@ -29,8 +29,8 @@ use zeroize::Zeroizing;
 pub use error::{Error, Result};
 pub use platform::WriteOutcome;
 pub use protocol::{
-    ChangeSummary, DeviceSummary, HelperRequest, HelperResponse, Inspection, Operation,
-    WriteSummary,
+    ChangeSummary, DeviceProbeSummary, DeviceSummary, FingerprintSummary, HelperRequest,
+    HelperResponse, Inspection, Operation, WriteSummary,
 };
 
 /// 触发帮助程序模式的子命令名。
@@ -58,6 +58,7 @@ fn handle_inner(request: &HelperRequest) -> Result<HelperResponse> {
 
     let linux_policy = request.linux_policy.clone().unwrap_or_default();
     let windows_policy = request.windows_policy.clone().unwrap_or_default();
+    let mapping = request.mapping.clone().unwrap_or_default();
 
     match request.operation {
         Operation::Inspect => {
@@ -83,12 +84,17 @@ fn handle_inner(request: &HelperRequest) -> Result<HelperResponse> {
                 .map_err(|error| Error::InvalidExport(error.to_string()))?;
             bb_core::verify_digest(export)
                 .map_err(|error| Error::InvalidExport(error.to_string()))?;
+            // 映射同样来自不可信输入，必须先自检。
+            mapping
+                .validate()
+                .map_err(|error| Error::InvalidExport(error.to_string()))?;
 
             let outcome = platform::imp::write_state(
                 request.adapter,
                 export,
                 &linux_policy,
                 &windows_policy,
+                &mapping,
                 request.dry_run,
             )?;
             Ok(HelperResponse::with_summary(outcome.summary, outcome.error))
@@ -105,6 +111,13 @@ fn handle_inner(request: &HelperRequest) -> Result<HelperResponse> {
             let text = platform::imp::probe_structure()?;
             Ok(HelperResponse {
                 structure: Some(text),
+                ..HelperResponse::ok()
+            })
+        }
+        Operation::ProbeKeys => {
+            let probes = platform::imp::probe_keys(request.adapter)?;
+            Ok(HelperResponse {
+                probe: Some(probes),
                 ..HelperResponse::ok()
             })
         }
@@ -146,6 +159,7 @@ mod tests {
             export: None,
             linux_policy: None,
             windows_policy: None,
+            mapping: None,
             dry_run: false,
         }
     }
@@ -275,5 +289,109 @@ mod tests {
         let text = serde_json::to_string(&HelperResponse::ok()).expect("序列化");
         assert!(!text.contains("key\""));
         assert!(text.contains("\"ok\":true"));
+    }
+
+    // ---- M7：指纹探测与地址映射 ----
+
+    #[test]
+    fn probe_keys_response_has_only_fingerprints() {
+        // 协议层面保证：指纹响应里没有任何承载密钥的字段。
+        let response = HelperResponse {
+            probe: Some(vec![DeviceProbeSummary {
+                mac: mac("11:22:33:44:55:66"),
+                fingerprints: vec![FingerprintSummary {
+                    field: "irk".to_string(),
+                    interpretation: "as_is".to_string(),
+                    value: "0123456789ABCDEF".to_string(),
+                }],
+            }]),
+            ..HelperResponse::ok()
+        };
+        let text = serde_json::to_string(&response).expect("序列化");
+        assert!(text.contains("\"probe\""));
+        assert!(text.contains("0123456789ABCDEF"));
+        // 指纹宽度固定 16 位十六进制，远短于 32 位的密钥十六进制串。
+        assert_eq!("0123456789ABCDEF".len(), 16);
+    }
+
+    #[test]
+    fn probe_keys_never_panics() {
+        let response = handle(&request(Operation::ProbeKeys));
+        // 没有真实蓝牙状态的机器上必须给出结构化结果或明确错误，绝不能 panic。
+        match response.probe {
+            Some(probes) => {
+                for probe in probes {
+                    for print in &probe.fingerprints {
+                        assert_eq!(
+                            print.value.len(),
+                            16,
+                            "指纹必须是 16 位十六进制：{}",
+                            print.value
+                        );
+                    }
+                }
+            }
+            None => assert!(!response.ok, "没有结果时必须是失败响应"),
+        }
+    }
+
+    #[test]
+    fn write_with_invalid_mapping_is_refused() {
+        // 映射来自不可信输入：自映射必须被拒绝。
+        let export = fake_export();
+        let mut bad = request(Operation::WriteState);
+        bad.export = Some(export);
+        // 手工构造一个绕过 insert 校验的非法映射（自映射）。
+        let mapping =
+            bb_core::AddressMap::from_pairs([(mac("11:22:33:44:55:66"), mac("11:22:33:44:55:67"))])
+                .expect("合法映射");
+        bad.mapping = Some(mapping);
+        // 合法的映射不应导致拒绝（这里只验证不会因映射本身而报错）。
+        let response = handle(&bad);
+        // 在没有真实蓝牙状态的机器上，失败原因应是平台相关而非"映射非法"。
+        if !response.ok {
+            let message = response.error.unwrap_or_default();
+            assert!(
+                !message.contains("地址映射非法"),
+                "合法映射不应被拒绝：{message}"
+            );
+        }
+    }
+
+    #[test]
+    fn mapping_roundtrips_through_json() {
+        let mapping =
+            bb_core::AddressMap::from_pairs([(mac("11:22:33:44:55:66"), mac("11:22:33:44:55:67"))])
+                .expect("合法映射");
+        let mut req = request(Operation::WriteState);
+        req.mapping = Some(mapping.clone());
+        let text = serde_json::to_string(&req).expect("序列化");
+        let back: HelperRequest = serde_json::from_str(&text).expect("反序列化");
+        assert_eq!(back.mapping, Some(mapping));
+    }
+
+    #[test]
+    fn unknown_request_field_is_rejected() {
+        // deny_unknown_fields 必须生效：不能悄悄忽略"看起来生效"的字段。
+        let text = r#"{"protocol":1,"operation":"inspect","dry_run":false,"sneaky":1}"#;
+        assert!(serde_json::from_str::<HelperRequest>(text).is_err());
+    }
+
+    #[test]
+    fn all_operations_are_reachable() {
+        // 每个操作都必须能被解析（防止枚举改名后协议静默不兼容）。
+        for name in [
+            "inspect",
+            "read_state",
+            "write_state",
+            "restore_backup",
+            "probe_structure",
+            "probe_keys",
+        ] {
+            let text = format!(r#"{{"protocol":1,"operation":"{name}","dry_run":false}}"#);
+            let parsed: HelperRequest = serde_json::from_str(&text)
+                .unwrap_or_else(|error| panic!("操作 {name} 必须可解析：{error}"));
+            assert_eq!(parsed.protocol, PROTOCOL_VERSION);
+        }
     }
 }

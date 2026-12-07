@@ -50,6 +50,30 @@ pub enum Error {
     #[error("设备 {mac} 的类型标记 {kind} 与实际携带的密钥不一致")]
     KindMismatch { mac: String, kind: &'static str },
 
+    /// 设备带有 `ble` 段，但其中没有任何密钥（LTK / IRK / CSRK 全缺）。
+    #[error("设备 {mac} 的 ble 段不包含任何密钥（LTK / IRK / CSRK 全缺），无法用于同步")]
+    EmptyBleKeys { mac: String },
+
+    /// 设备的 `alias_macs` 包含了自身地址。
+    #[error("设备 {mac} 的 alias_macs 包含自身地址（自映射会导致查找歧义）")]
+    SelfAlias { mac: String },
+
+    /// 设备的 `alias_macs` 内部出现重复地址。
+    #[error("设备 {mac} 的 alias_macs 中地址 {alias} 重复出现")]
+    DuplicateAlias { mac: String, alias: String },
+
+    /// 地址映射把一个地址映射到它自己。
+    #[error("地址映射非法：{0} 不能映射到自身")]
+    SelfMapping(String),
+
+    /// 地址映射的源地址同时是另一条映射的目标地址（链式映射）。
+    #[error("地址映射非法：{from} -> {to} 构成链式映射（{to} 已是另一条映射的目标）")]
+    ChainedMapping { from: String, to: String },
+
+    /// 多个源地址映射到同一个目标地址。
+    #[error("地址映射非法：目标地址 {0} 被多条映射共用")]
+    DuplicateMappingTarget(String),
+
     /// 导出文件中同一台设备出现多次。
     #[error("导出文件中设备 {0} 重复出现")]
     DuplicateDevice(String),

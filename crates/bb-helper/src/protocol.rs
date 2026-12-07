@@ -27,6 +27,10 @@ pub enum Operation {
     RestoreBackup,
     /// 导出脱敏结构（用于回填 docs/formats.md V1/V2）。
     ProbeStructure,
+    /// 导出密钥指纹（用于回填 docs/formats.md V3）。
+    ///
+    /// 响应里**只有不可逆指纹**，不含任何密钥字节。
+    ProbeKeys,
 }
 
 /// 一次请求。
@@ -52,6 +56,12 @@ pub struct HelperRequest {
     /// Windows 侧转换策略。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub windows_policy: Option<WindowsPolicy>,
+    /// 手动地址映射（文件地址 → 本机地址）。
+    ///
+    /// 只能由用户显式给出（docs/formats.md V8：漂移规律未经真机验证）。
+    /// 特权进程收到后必须先 `validate()`，再用于定位写入目标。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mapping: Option<bb_core::AddressMap>,
     /// 是否只做预览（零写入）。
     #[serde(default)]
     pub dry_run: bool,
@@ -124,6 +134,28 @@ pub struct WriteSummary {
     pub rollback_errors: Vec<String>,
 }
 
+/// 一条指纹记录（**不含任何密钥字节**）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FingerprintSummary {
+    /// 字段标签（`ltk` / `irk` / `csrk` / `erand` / `ediv` / `link_key`）。
+    pub field: String,
+    /// 候选解释标签（`as_is` / `reversed` / `big_endian` / `little_endian` / `swapped16`）。
+    pub interpretation: String,
+    /// 指纹值（16 位大写十六进制，不可逆）。
+    pub value: String,
+}
+
+/// 单台设备的指纹集合（**不含任何密钥字节**）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeviceProbeSummary {
+    /// 设备 MAC。
+    pub mac: Mac,
+    /// 指纹列表。
+    pub fingerprints: Vec<FingerprintSummary>,
+}
+
 /// 一次响应。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -147,6 +179,9 @@ pub struct HelperResponse {
     /// 脱敏结构文本。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub structure: Option<String>,
+    /// 密钥指纹（**只有不可逆指纹，不含任何密钥字节**）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub probe: Option<Vec<DeviceProbeSummary>>,
     /// 面向用户的补充信息（例如回滚所用的备份文件路径）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
@@ -163,6 +198,7 @@ impl HelperResponse {
             devices: None,
             summary: None,
             structure: None,
+            probe: None,
             message: None,
         }
     }
@@ -180,6 +216,7 @@ impl HelperResponse {
             devices: None,
             summary: None,
             structure: None,
+            probe: None,
             message: None,
         }
     }
@@ -194,6 +231,7 @@ impl HelperResponse {
             devices: None,
             summary: Some(summary),
             structure: None,
+            probe: None,
             message: None,
         }
     }
@@ -212,6 +250,7 @@ mod tests {
             export: None,
             linux_policy: None,
             windows_policy: None,
+            mapping: None,
             dry_run: false,
         }
     }

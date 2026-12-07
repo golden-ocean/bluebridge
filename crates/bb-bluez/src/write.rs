@@ -55,12 +55,34 @@ pub struct WritePlan {
     pub adapter: Mac,
     /// 待写入的设备。
     pub items: Vec<DevicePlan>,
+    /// 手动地址映射（文件地址 → 本机地址）；默认为空，即不做映射。
+    ///
+    /// 映射只能由用户显式给出（docs/formats.md V8：漂移规律未经真机验证，
+    /// 自动猜测会把密钥写到错误的设备上）。
+    pub mapping: bb_core::AddressMap,
 }
 
 impl WritePlan {
-    /// 构造计划。
+    /// 构造计划（不带地址映射）。
     pub fn new(adapter: Mac, items: Vec<DevicePlan>) -> Self {
-        Self { adapter, items }
+        Self {
+            adapter,
+            items,
+            mapping: bb_core::AddressMap::new(),
+        }
+    }
+
+    /// 构造带地址映射的计划。
+    pub fn with_mapping(
+        adapter: Mac,
+        items: Vec<DevicePlan>,
+        mapping: bb_core::AddressMap,
+    ) -> Self {
+        Self {
+            adapter,
+            items,
+            mapping,
+        }
     }
 }
 
@@ -166,7 +188,7 @@ fn run(
     let mut undo: Vec<Undo> = Vec::new();
 
     for item in &plan.items {
-        match process_device(state, plan.adapter, item, mode, &mut undo) {
+        match process_device(state, plan, item, mode, &mut undo) {
             Ok(device_report) => report.devices.push(device_report),
             Err(error) => {
                 let (rolled_back, rollback_errors) = rollback(&mut undo);
@@ -186,13 +208,13 @@ fn run(
 /// 处理单台设备。
 fn process_device(
     state: &StateDir,
-    adapter: Mac,
+    plan: &WritePlan,
     item: &DevicePlan,
     mode: Mode,
     undo: &mut Vec<Undo>,
 ) -> Result<DeviceReport> {
     let device = &item.device;
-    let target = resolve_target(state, adapter, device)?;
+    let target = resolve_target(state, plan, device)?;
 
     // 读现有 info（dry-run 也只读）。
     let existing = read_info(&target.info_path)?;
@@ -260,30 +282,50 @@ fn process_device(
     Ok(report)
 }
 
-/// 解析目标目录：按 `mac` 与 `alias_macs` 查找已有目录，找不到则准备新建。
+/// 解析目标目录：按映射 → `mac` → `alias_macs` 的顺序查找已有目录，找不到则准备新建。
 ///
-/// 本函数**不做任何重命名**：地址漂移的目录改名属于破坏性操作，留到 M7 单独处理。
-fn resolve_target(state: &StateDir, adapter: Mac, device: &Device) -> Result<Target> {
-    if let Some(path) = state.legacy_linkkeys(&adapter)? {
+/// 查找顺序（先命中者胜）：
+/// 1. 手动地址映射给出的本机地址（用户显式指定，优先级最高）；
+/// 2. 设备自身的 `mac`；
+/// 3. `alias_macs` 里的其他地址。
+///
+/// 本函数**不做任何重命名**：即使通过别名或映射命中了已有目录，也只写那个目录，
+/// 不把它改名成 `device.mac`。目录重命名属于破坏性操作（会丢弃目录里的其他状态），
+/// 因此本项目不自动做，需要用户手工处理。
+fn resolve_target(state: &StateDir, plan: &WritePlan, device: &Device) -> Result<Target> {
+    if let Some(path) = state.legacy_linkkeys(&plan.adapter)? {
         return Err(Error::LegacyLayout { path });
     }
 
-    let mut candidates = vec![device.mac];
-    candidates.extend(device.alias_macs.iter().copied());
+    // 候选地址及其"命中来源"标记：(地址, 是否来自映射, 是否来自别名)。
+    let mut candidates: Vec<(Mac, bool, bool)> = Vec::new();
+    if let Some(mapped) = plan.mapping.get(&device.mac) {
+        candidates.push((mapped, true, false));
+    }
+    candidates.push((device.mac, false, false));
+    for alias in &device.alias_macs {
+        candidates.push((*alias, false, true));
+    }
 
-    for (index, candidate) in candidates.iter().enumerate() {
-        if let Some(dir) = state.find_device_dir(&adapter, candidate)? {
+    for (candidate, from_mapping, from_alias) in candidates {
+        if let Some(dir) = state.find_device_dir(&plan.adapter, &candidate)? {
             ensure_not_symlink(&dir)?;
             return Ok(Target {
                 info_path: dir.join(INFO_FILE_NAME),
                 dir,
                 creates_dir: false,
-                matched_alias: if index == 0 { None } else { Some(*candidate) },
+                matched_alias: if from_mapping || from_alias {
+                    Some(candidate)
+                } else {
+                    None
+                },
             });
         }
     }
 
-    let dir = state.device_dir(&adapter, &device.mac);
+    // 都不存在：按映射后的地址新建（映射优先），否则用设备自身地址。
+    let new_address = plan.mapping.resolve(&device.mac);
+    let dir = state.device_dir(&plan.adapter, &new_address);
     Ok(Target {
         info_path: dir.join(INFO_FILE_NAME),
         dir,
@@ -1013,7 +1055,7 @@ MinInterval=6\n";
             paired_at: None,
             classic: None,
             ble: Some(bb_core::BleKeys {
-                ltk: bb_core::Ltk::from_bytes([0x77; 16]),
+                ltk: Some(bb_core::Ltk::from_bytes([0x77; 16])),
                 irk: None,
                 csrk: None,
                 ediv: 0,
@@ -1038,5 +1080,157 @@ MinInterval=6\n";
         assert_eq!(label.len(), 16, "标签应为 YYYYmmddTHHMMSSZ：{label}");
         assert!(label.ends_with('Z'));
         assert!(label.contains('T'));
+    }
+
+    // ---- M7：手动地址映射 ----
+
+    #[test]
+    fn mapping_redirects_to_existing_local_directory() {
+        let (_temp, state) = temp_state();
+        let adapter = mac("AA:BB:CC:DD:EE:FF");
+        // 文件里的地址是 66，但本机目录是 67（地址漂移）。
+        let file_mac = mac("11:22:33:44:55:66");
+        let local_mac = mac("11:22:33:44:55:67");
+        write_info(&state, &adapter, &local_mac, CLASSIC_INFO);
+
+        let mapping = bb_core::AddressMap::from_pairs([(file_mac, local_mac)]).expect("合法映射");
+        let plan = WritePlan::with_mapping(
+            adapter,
+            vec![DevicePlan {
+                device: classic_device(file_mac, [0xAB; 16]),
+                policy: crate::convert::ConversionPolicy::default(),
+            }],
+            mapping,
+        );
+
+        let report = preview(&state, &plan).expect("预览");
+        assert_eq!(report.devices.len(), 1);
+        let device_report = &report.devices[0];
+        assert_eq!(
+            device_report.matched_alias,
+            Some(local_mac),
+            "必须命中映射地址"
+        );
+        assert!(!device_report.creates_dir, "不得新建目录");
+        // 绝不重命名：本机目录名保持不变。
+        assert!(
+            state
+                .find_device_dir(&adapter, &local_mac)
+                .expect("查找")
+                .is_some()
+        );
+        assert!(
+            state
+                .find_device_dir(&adapter, &file_mac)
+                .expect("查找")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn mapping_creates_directory_under_mapped_address() {
+        let (_temp, state) = temp_state();
+        let adapter = mac("AA:BB:CC:DD:EE:FF");
+        let file_mac = mac("11:22:33:44:55:66");
+        let local_mac = mac("11:22:33:44:55:67");
+        fs::create_dir_all(state.adapter_dir(&adapter)).expect("创建适配器目录");
+
+        let mapping = bb_core::AddressMap::from_pairs([(file_mac, local_mac)]).expect("合法映射");
+        let plan = WritePlan::with_mapping(
+            adapter,
+            vec![DevicePlan {
+                device: classic_device(file_mac, [0xAB; 16]),
+                policy: crate::convert::ConversionPolicy::default(),
+            }],
+            mapping,
+        );
+
+        let report = apply(&state, &plan).expect("写入");
+        assert!(report.devices[0].creates_dir);
+        // 新目录必须建在映射后的地址上。
+        assert!(
+            state
+                .find_device_dir(&adapter, &local_mac)
+                .expect("查找")
+                .is_some()
+        );
+        assert!(
+            state
+                .find_device_dir(&adapter, &file_mac)
+                .expect("查找")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn mapping_takes_priority_over_alias_macs() {
+        let (_temp, state) = temp_state();
+        let adapter = mac("AA:BB:CC:DD:EE:FF");
+        let file_mac = mac("11:22:33:44:55:66");
+        let mapped = mac("11:22:33:44:55:67");
+        let alias = mac("11:22:33:44:55:68");
+        // 两个候选目录都存在：映射必须优先。
+        write_info(&state, &adapter, &mapped, CLASSIC_INFO);
+        write_info(&state, &adapter, &alias, CLASSIC_INFO);
+
+        let mut device = classic_device(file_mac, [0xAB; 16]);
+        device.alias_macs = vec![alias];
+        let mapping = bb_core::AddressMap::from_pairs([(file_mac, mapped)]).expect("合法映射");
+        let plan = WritePlan::with_mapping(
+            adapter,
+            vec![DevicePlan {
+                device,
+                policy: crate::convert::ConversionPolicy::default(),
+            }],
+            mapping,
+        );
+
+        let report = preview(&state, &plan).expect("预览");
+        assert_eq!(report.devices[0].matched_alias, Some(mapped));
+    }
+
+    #[test]
+    fn empty_mapping_behaves_like_before() {
+        let (_temp, state) = temp_state();
+        let adapter = mac("AA:BB:CC:DD:EE:FF");
+        let device_mac = mac("11:22:33:44:55:66");
+        write_info(&state, &adapter, &device_mac, CLASSIC_INFO);
+
+        let plan = WritePlan::new(
+            adapter,
+            vec![DevicePlan {
+                device: classic_device(device_mac, [0xAB; 16]),
+                policy: crate::convert::ConversionPolicy::default(),
+            }],
+        );
+        let report = preview(&state, &plan).expect("预览");
+        assert_eq!(report.devices[0].matched_alias, None);
+        assert!(!report.devices[0].creates_dir);
+    }
+
+    #[test]
+    fn mapping_dry_run_is_still_zero_write() {
+        let (_temp, state) = temp_state();
+        let adapter = mac("AA:BB:CC:DD:EE:FF");
+        let file_mac = mac("11:22:33:44:55:66");
+        let local_mac = mac("11:22:33:44:55:67");
+        write_info(&state, &adapter, &local_mac, CLASSIC_INFO);
+
+        let before = snapshot(state.root());
+        let mapping = bb_core::AddressMap::from_pairs([(file_mac, local_mac)]).expect("合法映射");
+        let plan = WritePlan::with_mapping(
+            adapter,
+            vec![DevicePlan {
+                device: classic_device(file_mac, [0xAB; 16]),
+                policy: crate::convert::ConversionPolicy::default(),
+            }],
+            mapping,
+        );
+        preview(&state, &plan).expect("预览");
+        assert_eq!(
+            snapshot(state.root()),
+            before,
+            "带映射的 dry-run 也必须零写入"
+        );
     }
 }

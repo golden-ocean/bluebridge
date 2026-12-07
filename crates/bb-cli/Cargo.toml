@@ -17,6 +17,8 @@ bb-core = { workspace = true }
 bb-bluez = { workspace = true }
 bb-windows = { workspace = true }
 bb-helper = { workspace = true }
+# probe 子命令需要序列化帮助程序请求 / 响应。
+serde_json = { workspace = true }
 # 应用层错误（约定：库用 thiserror，应用用 anyhow）。
 anyhow = { workspace = true }
 

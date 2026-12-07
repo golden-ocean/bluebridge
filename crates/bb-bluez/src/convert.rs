@@ -43,13 +43,16 @@ pub const SECTION_REMOTE_SIGNATURE: &str = "RemoteSignatureKey";
 const KEY_NAME: &str = "Name";
 const KEY_ADDRESS_TYPE: &str = "AddressType";
 const KEY_SUPPORTED_TECHNOLOGIES: &str = "SupportedTechnologies";
-const KEY_KEY: &str = "Key";
+/// 密钥值所在的值名（`[LinkKey]` / LTK / IRK / 签名节共用）。
+pub const KEY_KEY: &str = "Key";
 const KEY_TYPE: &str = "Type";
 const KEY_PIN_LENGTH: &str = "PINLength";
 const KEY_AUTHENTICATED: &str = "Authenticated";
 const KEY_ENC_SIZE: &str = "EncSize";
-const KEY_EDIV: &str = "EDiv";
-const KEY_RAND: &str = "Rand";
+/// `[LongTermKey] EDiv` 的值名。
+pub const KEY_EDIV: &str = "EDiv";
+/// `[LongTermKey] Rand` 的值名。
+pub const KEY_RAND: &str = "Rand";
 
 /// 8 字节序列与十进制 uint64 之间的解释顺序。
 ///
@@ -389,6 +392,9 @@ fn read_csrk(doc: &InfoDoc, policy: &ConversionPolicy) -> Result<Option<Csrk>> {
 }
 
 /// 从 `info` 读取 BLE 密钥。
+///
+/// M7 起支持"只有 IRK / CSRK 而没有 LTK"的设备：此时 `ltk` 为 `None`，
+/// `erand` / `ediv` / `enc_size` 没有来源，按 0 处理并记入 `extra`。
 fn read_ble(
     doc: &InfoDoc,
     policy: &ConversionPolicy,
@@ -410,28 +416,58 @@ fn read_ble(
         }
     }
 
-    if found.is_empty() {
-        // 只有 IRK / CSRK 而没有 LTK 的设备：导出格式 v1 无法表示。
-        if doc.get(SECTION_IRK, KEY_KEY).is_some()
-            || doc.get(SECTION_LOCAL_SIGNATURE, KEY_KEY).is_some()
-            || doc.get(SECTION_REMOTE_SIGNATURE, KEY_KEY).is_some()
-        {
-            return Err(Error::UnsupportedDevice {
-                reason: "设备只有 IRK / CSRK 而没有 LTK，导出格式 v1 无法表示（待 M7 评估）"
-                    .to_string(),
-            });
+    // 没有 LTK：先看有没有 IRK / CSRK；有就按"无 LTK 的 BLE 设备"导出，没有就根本不是 BLE 设备。
+    let selected = if found.is_empty() {
+        None
+    } else {
+        Some(select_ltk(&found, policy)?)
+    };
+
+    let irk = match doc.get(SECTION_IRK, KEY_KEY) {
+        None => None,
+        Some(text) => {
+            let order = policy.irk.ok_or_else(|| Error::NeedsVerification {
+                fields: "ble.irk ↔ [IdentityResolvingKey] Key（是否需要反转，V3）".to_string(),
+            })?;
+            let raw = decode_key_16(text, SECTION_IRK)?;
+            Some(Irk::from_bytes(apply_order_16(&raw, order)))
         }
+    };
+    let csrk = read_csrk(doc, policy)?;
+
+    if selected.is_none() && irk.is_none() && csrk.is_none() {
+        // 没有任何 BLE 密钥：不是 BLE 设备。
         return Ok(None);
     }
 
-    let (section, ltk) = select_ltk(&found, policy)?;
+    let mut missing: Vec<String> = Vec::new();
+
+    let Some((section, ltk)) = selected else {
+        // 只有 IRK / CSRK：erand / ediv / enc_size 无来源。
+        extra.insert("bluez.no_ltk".to_string(), json!(true));
+        missing.push(format!("[{SECTION_LONG_TERM_KEY}] {KEY_KEY}"));
+        missing.push(format!("[{SECTION_LONG_TERM_KEY}] {KEY_RAND}"));
+        missing.push(format!("[{SECTION_LONG_TERM_KEY}] {KEY_EDIV}"));
+        missing.push(format!("[{SECTION_LONG_TERM_KEY}] {KEY_ENC_SIZE}"));
+        if !missing.is_empty() {
+            extra.insert("bluez.missing_fields".to_string(), json!(missing));
+        }
+        return Ok(Some(BleKeys {
+            ltk: None,
+            irk,
+            csrk,
+            ediv: 0,
+            erand: Erand::from_bytes([0u8; 8]),
+            enc_size: 0,
+            authenticated: None,
+        }));
+    };
+
     extra.insert("bluez.ltk_section".to_string(), json!(section));
 
     let erand_order = policy.erand.ok_or_else(|| Error::NeedsVerification {
         fields: "ble.erand ↔ [LongTermKey] Rand（字节序，V3）".to_string(),
     })?;
-
-    let mut missing: Vec<String> = Vec::new();
 
     let rand_value =
         parse_u64(doc.get(section, KEY_RAND), section, KEY_RAND)?.ok_or_else(|| {
@@ -471,21 +507,8 @@ fn read_ble(
         extra.insert("bluez.missing_fields".to_string(), json!(missing));
     }
 
-    let irk = match doc.get(SECTION_IRK, KEY_KEY) {
-        None => None,
-        Some(text) => {
-            let order = policy.irk.ok_or_else(|| Error::NeedsVerification {
-                fields: "ble.irk ↔ [IdentityResolvingKey] Key（是否需要反转，V3）".to_string(),
-            })?;
-            let raw = decode_key_16(text, SECTION_IRK)?;
-            Some(Irk::from_bytes(apply_order_16(&raw, order)))
-        }
-    };
-
-    let csrk = read_csrk(doc, policy)?;
-
     Ok(Some(BleKeys {
-        ltk,
+        ltk: Some(ltk),
         irk,
         csrk,
         ediv,
@@ -532,6 +555,15 @@ pub fn read_device(doc: &InfoDoc, mac: &Mac, policy: &ConversionPolicy) -> Resul
         .filter_map(|section| sanitize_text(section))
         .collect();
     extra.insert("bluez.sections".to_string(), json!(sections));
+
+    // 漂移候选只作为提示写进 extra，**绝不自动采用**（V8 未验证）。
+    let drift: Vec<String> = bb_core::drift_candidates(mac)
+        .iter()
+        .map(|candidate| candidate.to_string())
+        .collect();
+    if !drift.is_empty() {
+        extra.insert("bluez.drift_candidates".to_string(), json!(drift));
+    }
 
     let classic = read_classic(doc)?;
     let ble = read_ble(doc, policy, &mut extra)?;
@@ -624,72 +656,90 @@ fn apply_classic(doc: &mut InfoDoc, classic: &ClassicKeys, outcome: &mut ApplyOu
 }
 
 /// 写入 BLE 密钥。
+///
+/// `ble.ltk` 为 `None` 时（只有 IRK / CSRK 的设备）**不写** `[LongTermKey]` 及其
+/// 附属的 `EncSize` / `EDiv` / `Rand`——这些字段在没有 LTK 时没有意义，
+/// 写进去反而可能让 BlueZ 误判设备状态。
 fn apply_ble(
     doc: &mut InfoDoc,
     ble: &BleKeys,
     policy: &ConversionPolicy,
     outcome: &mut ApplyOutcome,
 ) -> Result<()> {
-    let erand_order = policy.erand.ok_or_else(|| Error::NeedsVerification {
-        fields: "ble.erand → [LongTermKey] Rand（字节序，V3）".to_string(),
-    })?;
+    if let Some(ltk) = &ble.ltk {
+        let erand_order = policy.erand.ok_or_else(|| Error::NeedsVerification {
+            fields: "ble.erand → [LongTermKey] Rand（字节序，V3）".to_string(),
+        })?;
 
-    let ltk_hex = Zeroizing::new(ble.ltk.to_hex());
-    set_field(
-        doc,
-        SECTION_LONG_TERM_KEY,
-        KEY_KEY,
-        ltk_hex.as_str(),
-        outcome,
-    );
+        let ltk_hex = Zeroizing::new(ltk.to_hex());
+        set_field(
+            doc,
+            SECTION_LONG_TERM_KEY,
+            KEY_KEY,
+            ltk_hex.as_str(),
+            outcome,
+        );
 
-    let extra_sections = policy.ltk_sections.extra_sections();
-    for section in &extra_sections {
-        set_field(doc, section, KEY_KEY, ltk_hex.as_str(), outcome);
+        let extra_sections = policy.ltk_sections.extra_sections();
+        for section in &extra_sections {
+            set_field(doc, section, KEY_KEY, ltk_hex.as_str(), outcome);
+        }
+        if !extra_sections.is_empty() {
+            outcome.warnings.push(format!(
+                "已按策略同步额外 LTK 节：{}（写入条件未经真机验证，V3/V7）",
+                extra_sections.join(", ")
+            ));
+        }
+
+        set_field(
+            doc,
+            SECTION_LONG_TERM_KEY,
+            KEY_ENC_SIZE,
+            &ble.enc_size.to_string(),
+            outcome,
+        );
+        set_field(
+            doc,
+            SECTION_LONG_TERM_KEY,
+            KEY_EDIV,
+            &ble.ediv.to_string(),
+            outcome,
+        );
+        let rand = u64_from_bytes(ble.erand.as_bytes(), erand_order);
+        set_field(
+            doc,
+            SECTION_LONG_TERM_KEY,
+            KEY_RAND,
+            &rand.to_string(),
+            outcome,
+        );
+        set_optional_field(
+            doc,
+            SECTION_LONG_TERM_KEY,
+            KEY_AUTHENTICATED,
+            ble.authenticated.map(|value| {
+                if value {
+                    "1".to_string()
+                } else {
+                    "0".to_string()
+                }
+            }),
+            outcome,
+            "ble.authenticated",
+        );
+    } else {
+        outcome.warnings.push(
+            "该设备没有 LTK：只写入 IRK / CSRK，不写 [LongTermKey] 及其附属字段（EncSize / EDiv / Rand）"
+                .to_string(),
+        );
+        // 目标侧已有 LTK 时不能悄悄删掉——那属于破坏性操作，必须由用户显式决定。
+        if doc.get(SECTION_LONG_TERM_KEY, KEY_KEY).is_some() {
+            outcome.warnings.push(
+                "目标侧已存在 [LongTermKey] Key，本工具不会删除它；若确实需要清除请手工处理"
+                    .to_string(),
+            );
+        }
     }
-    if !extra_sections.is_empty() {
-        outcome.warnings.push(format!(
-            "已按策略同步额外 LTK 节：{}（写入条件未经真机验证，V3/V7）",
-            extra_sections.join(", ")
-        ));
-    }
-
-    set_field(
-        doc,
-        SECTION_LONG_TERM_KEY,
-        KEY_ENC_SIZE,
-        &ble.enc_size.to_string(),
-        outcome,
-    );
-    set_field(
-        doc,
-        SECTION_LONG_TERM_KEY,
-        KEY_EDIV,
-        &ble.ediv.to_string(),
-        outcome,
-    );
-    let rand = u64_from_bytes(ble.erand.as_bytes(), erand_order);
-    set_field(
-        doc,
-        SECTION_LONG_TERM_KEY,
-        KEY_RAND,
-        &rand.to_string(),
-        outcome,
-    );
-    set_optional_field(
-        doc,
-        SECTION_LONG_TERM_KEY,
-        KEY_AUTHENTICATED,
-        ble.authenticated.map(|value| {
-            if value {
-                "1".to_string()
-            } else {
-                "0".to_string()
-            }
-        }),
-        outcome,
-        "ble.authenticated",
-    );
 
     if let Some(irk) = &ble.irk {
         let order = policy.irk.ok_or_else(|| Error::NeedsVerification {
@@ -895,7 +945,10 @@ Authenticated=0\n";
             .expect("策略齐全时必须可读");
         assert_eq!(device.kind, DeviceKind::Ble);
         let ble = device.ble.expect("必须有 BLE 密钥");
-        assert_eq!(ble.ltk.to_hex(), "0F0E0D0C0B0A09080706050403020100");
+        assert_eq!(
+            ble.ltk.expect("必须有 LTK").to_hex(),
+            "0F0E0D0C0B0A09080706050403020100"
+        );
         assert_eq!(ble.enc_size, 16);
         assert_eq!(ble.ediv, 0);
         assert_eq!(ble.authenticated, Some(false));
@@ -949,7 +1002,7 @@ Authenticated=0\n";
         policy.ltk_source = Some(LtkSource::Peripheral);
         let device = read_device(&doc, &mac("11:22:33:44:55:67"), &policy).expect("指定来源后可读");
         assert_eq!(
-            device.ble.expect("ble").ltk.to_hex(),
+            device.ble.expect("ble").ltk.expect("ltk").to_hex(),
             "FFEEDDCCBBAA99887766554433221100"
         );
     }
@@ -964,17 +1017,103 @@ Authenticated=0\n";
         let device =
             read_device(&doc, &mac("11:22:33:44:55:67"), &policy).expect("内容一致不算歧义");
         assert_eq!(
-            device.ble.expect("ble").ltk.to_hex(),
+            device.ble.expect("ble").ltk.expect("ltk").to_hex(),
             "00112233445566778899AABBCCDDEEFF"
         );
     }
 
     #[test]
-    fn irk_only_device_is_reported_as_unsupported() {
+    fn irk_only_device_is_exported_without_ltk() {
+        // M7：只有 IRK 的设备如实导出（ltk 为 None），不再报 UnsupportedDevice。
         let doc = InfoDoc::parse("[IdentityResolvingKey]\nKey=00112233445566778899AABBCCDDEEFF\n");
-        let err = read_device(&doc, &mac("11:22:33:44:55:68"), &verified_policy())
-            .expect_err("无 LTK 的设备必须明确报错");
-        assert!(matches!(err, Error::UnsupportedDevice { .. }));
+        let device = read_device(&doc, &mac("11:22:33:44:55:68"), &verified_policy())
+            .expect("只有 IRK 的设备必须可读");
+        assert_eq!(device.kind, DeviceKind::Ble);
+        let ble = device.ble.expect("必须有 BLE 段");
+        assert!(ble.ltk.is_none(), "没有 LTK 时 ltk 必须为 None");
+        assert!(ble.irk.is_some(), "IRK 必须保留");
+        assert!(ble.has_any_key());
+        // 没有来源的字段按 0 处理，并在 extra 里记录。
+        assert_eq!(ble.ediv, 0);
+        assert_eq!(ble.enc_size, 0);
+        assert_eq!(
+            device.extra.get("bluez.no_ltk").and_then(|v| v.as_bool()),
+            Some(true)
+        );
+        assert!(device.extra.contains_key("bluez.missing_fields"));
+    }
+
+    #[test]
+    fn irk_only_device_does_not_write_ltk_section() {
+        // 导入方向：只有 IRK 的设备不得写 [LongTermKey]。
+        let mut doc = InfoDoc::new();
+        let device = Device {
+            mac: mac("11:22:33:44:55:68"),
+            name: None,
+            kind: DeviceKind::Ble,
+            address_type: AddressType::Random,
+            alias_macs: Vec::new(),
+            paired_at: None,
+            classic: None,
+            ble: Some(BleKeys {
+                ltk: None,
+                irk: Some(Irk::from_bytes([0x42; 16])),
+                csrk: None,
+                ediv: 0,
+                erand: Erand::from_bytes([0u8; 8]),
+                enc_size: 0,
+                authenticated: None,
+            }),
+            extra: BTreeMap::new(),
+        };
+        let outcome = apply_device(&mut doc, &device, &verified_policy(), true).expect("写入");
+        let text = doc.to_text();
+        assert!(text.contains("[IdentityResolvingKey]"), "必须写 IRK 节");
+        assert!(!text.contains("[LongTermKey]"), "不得写 LTK 节：{text}");
+        assert!(!text.contains("Rand="), "不得写 Rand");
+        assert!(!text.contains("EDiv="), "不得写 EDiv");
+        assert!(outcome.warnings.iter().any(|w| w.contains("没有 LTK")));
+    }
+
+    #[test]
+    fn irk_only_device_keeps_existing_ltk() {
+        // 目标侧已有 LTK 时，绝不能悄悄删掉（那是破坏性操作）。
+        let mut doc = InfoDoc::parse("[LongTermKey]\nKey=00112233445566778899AABBCCDDEEFF\n");
+        let device = Device {
+            mac: mac("11:22:33:44:55:68"),
+            name: None,
+            kind: DeviceKind::Ble,
+            address_type: AddressType::Random,
+            alias_macs: Vec::new(),
+            paired_at: None,
+            classic: None,
+            ble: Some(BleKeys {
+                ltk: None,
+                irk: Some(Irk::from_bytes([0x42; 16])),
+                csrk: None,
+                ediv: 0,
+                erand: Erand::from_bytes([0u8; 8]),
+                enc_size: 0,
+                authenticated: None,
+            }),
+            extra: BTreeMap::new(),
+        };
+        let outcome = apply_device(&mut doc, &device, &verified_policy(), false).expect("写入");
+        assert!(
+            doc.get(SECTION_LONG_TERM_KEY, KEY_KEY).is_some(),
+            "已有的 LTK 必须保留"
+        );
+        assert!(outcome.warnings.iter().any(|w| w.contains("不会删除")));
+    }
+
+    #[test]
+    fn info_without_any_ble_key_is_not_ble() {
+        // 既无 LTK 也无 IRK / CSRK：不是 BLE 设备。
+        let doc = InfoDoc::parse("[General]\nName=Nothing\n");
+        let device =
+            read_device(&doc, &mac("11:22:33:44:55:68"), &verified_policy()).expect("可读");
+        assert!(device.ble.is_none());
+        assert_eq!(device.kind, DeviceKind::Unknown);
     }
 
     #[test]

@@ -539,6 +539,7 @@ dependencies = [
  "bb-core",
  "bb-helper",
  "bb-windows",
+ "serde_json",
 ]
 
 [[package]]

@@ -15,3 +15,13 @@
 | `fake-export-v1.json` | 导出文件格式 v1 的伪造样例（结构示例，密钥为伪造值） |
 | `fake-info-classic.info` | BlueZ `info` 的经典蓝牙伪造样例（含未知节与注释行） |
 | `fake-info-ble.info` | BlueZ `info` 的 BLE 伪造样例（LTK / IRK / CSRK） |
+| `fake-info-irk-only.info` | 只有 IRK、没有 LTK 的 BLE 伪造样例（M7：验证无 LTK 设备可导出） |
+
+## 关于指纹（重要）
+
+`bb-core::probe` 产出的**指纹不是密钥**，但它足以让持有候选密钥的人确认密钥是否相同。
+因此：
+
+- 指纹**只用于用户自己在两台机器之间比对**，不要贴到公开 issue；
+- 本目录**不放**任何真实设备算出的指纹；
+- 单元测试里的指纹都由伪造密钥算出，可以安全入库。

@@ -142,11 +142,18 @@ pub struct ClassicKeys {
 }
 
 /// BLE 密钥。
+///
+/// 约束：**至少要有一个密钥**（`ltk` / `irk` / `csrk` 之一），由
+/// [`BleKeys::has_any_key`] 与 [`ExportFile::validate`] 保证。
+/// 之所以允许"没有 LTK"，是因为真机上存在只保存 IRK（甚至只有 CSRK）
+/// 的 BLE 设备——M3 之前这类设备会被直接拒绝（`UnsupportedDevice`），
+/// M7 起如实导出。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BleKeys {
-    /// Long Term Key（16 字节）。
-    pub ltk: Ltk,
+    /// Long Term Key（16 字节），可缺失。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ltk: Option<Ltk>,
     /// Identity Resolving Key（16 字节），可缺失。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub irk: Option<Irk>,
@@ -162,6 +169,13 @@ pub struct BleKeys {
     /// 配对是否经过 MITM 保护；Windows 侧对应值未知（❓）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub authenticated: Option<bool>,
+}
+
+impl BleKeys {
+    /// 是否至少携带一个密钥。
+    pub fn has_any_key(&self) -> bool {
+        self.ltk.is_some() || self.irk.is_some() || self.csrk.is_some()
+    }
 }
 
 /// 一台已配对设备。
@@ -296,13 +310,35 @@ impl ExportFile {
                     value: pin_length.to_string(),
                 });
             }
-            if let Some(ble) = &device.ble
-                && ble.enc_size > MAX_KEY_SIZE
-            {
-                return Err(Error::OutOfRange {
-                    field: "ble.enc_size",
-                    value: ble.enc_size.to_string(),
+            if let Some(ble) = &device.ble {
+                if ble.enc_size > MAX_KEY_SIZE {
+                    return Err(Error::OutOfRange {
+                        field: "ble.enc_size",
+                        value: ble.enc_size.to_string(),
+                    });
+                }
+                // `ble` 存在却一个密钥都没有：这样的记录无法用于同步，直接拒绝。
+                if !ble.has_any_key() {
+                    return Err(Error::EmptyBleKeys {
+                        mac: device.mac.to_string(),
+                    });
+                }
+            }
+
+            // `alias_macs` 里不得包含设备自身地址（那是自映射，会让查找逻辑产生歧义）。
+            if device.alias_macs.contains(&device.mac) {
+                return Err(Error::SelfAlias {
+                    mac: device.mac.to_string(),
                 });
+            }
+            // `alias_macs` 内部也不得重复。
+            for (index, alias) in device.alias_macs.iter().enumerate() {
+                if device.alias_macs[..index].contains(alias) {
+                    return Err(Error::DuplicateAlias {
+                        mac: device.mac.to_string(),
+                        alias: alias.to_string(),
+                    });
+                }
             }
 
             // 类型标记必须与实际携带的密钥一致，避免导入后写入错误的节。

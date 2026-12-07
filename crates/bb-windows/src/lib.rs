@@ -25,6 +25,7 @@ pub mod convert;
 pub mod error;
 pub mod fake;
 pub mod faststart;
+pub mod keyprobe;
 pub mod layout;
 pub mod probe;
 #[cfg(windows)]
@@ -35,10 +36,14 @@ pub use apply::{
     ApplyFailure, ApplyReport, ChangeKind, DevicePlan, DeviceReport, Mode, RegistryOp, ValueChange,
     WritePlan, apply, preview,
 };
-pub use convert::{ByteOrder, ErandKind, NumericOrder, WindowsPolicy, device_plan, read_devices};
+pub use convert::{
+    ByteOrder, ErandKind, NumericOrder, WindowsPolicy, device_plan, device_plan_for, read_devices,
+    resolve_target,
+};
 pub use error::{Error, Result};
 pub use fake::FakeRegistry;
 pub use faststart::{FastStart, fast_start_status};
+pub use keyprobe::{DeviceProbe, probe_devices, render_probe as render_key_probe};
 pub use layout::{BleValueNames, ClassicStorage, KeyNameStyle, Layout};
 pub use probe::{EntryKind, StructureEntry, probe_structure, render_structure};
 #[cfg(windows)]

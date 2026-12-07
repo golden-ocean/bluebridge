@@ -7,7 +7,7 @@
 //!
 //! 硬性要求：本 crate 必须能在任意平台编译与测试，不含任何平台专属代码。
 //!
-//! 当前阶段：M2（数据模型、转换、导出格式与加密）。
+//! 当前阶段：M7（BLE 完整：可选 LTK、手动地址映射、密钥指纹探测）。
 
 // 库 crate 禁止 unwrap/expect 与标准输出打印（测试除外）。
 #![cfg_attr(
@@ -19,7 +19,9 @@ pub mod error;
 pub mod export;
 pub mod hex;
 pub mod mac;
+pub mod mapping;
 pub mod model;
+pub mod probe;
 pub mod secret;
 
 pub use error::{Error, Result};
@@ -29,9 +31,14 @@ pub use export::{
     to_json, verify_digest,
 };
 pub use mac::Mac;
+pub use mapping::{AddressMap, drift_candidates};
 pub use model::{
     Adapter, AddressType, BleKeys, ClassicKeys, Device, DeviceKind, ExportFile, Integrity,
     MAX_KEY_SIZE, MAX_TEXT_LEN, SourceOs, Timestamp,
+};
+pub use probe::{
+    FINGERPRINT_BYTES, Field, Fingerprint, Interpretation, candidates_reversible, candidates_u16,
+    candidates_u64, fingerprint, match_pairs,
 };
 pub use secret::{Csrk, Erand, Irk, LinkKey, Ltk};
 

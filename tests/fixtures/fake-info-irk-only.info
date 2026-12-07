@@ -1,0 +1,10 @@
+[General]
+Name=Fake IRK Only Device
+AddressType=random
+SupportedTechnologies=LE;
+
+[IdentityResolvingKey]
+Key=00112233445566778899AABBCCDDEEFF
+
+[RemoteSignatureKey]
+Key=FFEEDDCCBBAA99887766554433221100

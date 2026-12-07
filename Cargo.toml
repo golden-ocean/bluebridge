@@ -1,5 +1,5 @@
 # BlueBridge 工作区清单
-# 阶段：M6（bb-gui：向导状态机 + egui 外壳）
+# 阶段：M7（反向链路、BLE 完整、手动地址映射、密钥指纹探测）
 
 [workspace]
 resolver = "3"
