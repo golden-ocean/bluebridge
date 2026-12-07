@@ -288,6 +288,8 @@ pub mod imp {
 
 #[cfg(windows)]
 pub mod imp {
+    use std::io;
+
     use bb_bluez::ConversionPolicy;
     use bb_core::{AddressMap, Device, ExportFile, Mac};
     use bb_windows::{
@@ -385,23 +387,30 @@ pub mod imp {
         }
     }
 
+    /// 把"读取注册表失败"转成给用户看的说明（**不含任何密钥**）。
+    ///
+    /// 关键点：区分"拒绝访问"（需要提权）与"键不存在"（布局可能不对，V1），
+    /// 否则调用方会把两者都当成"本机没有适配器"。
+    fn describe_listing_error(error: &bb_windows::Error) -> String {
+        match error {
+            bb_windows::Error::Io { context, source } => match source.kind() {
+                io::ErrorKind::PermissionDenied => {
+                    format!("{context}：拒绝访问（需要管理员 / SYSTEM 权限）")
+                }
+                io::ErrorKind::NotFound => {
+                    format!("{context}：键不存在（键路径可能与本机不符，V1 未验证）")
+                }
+                _ => format!("{context}：{source}"),
+            },
+            other => other.to_string(),
+        }
+    }
+
     /// 只读环境检视。
     pub fn inspect() -> Result<Inspection> {
         // 特权进程**不接受**调用方传入的布局，只用固定默认布局。
         let layout = Layout::unverified_default();
         let registry = WinRegRegistry::new();
-        let listing = registry.list_subkeys(&layout.keys_root);
-        let privileged = listing.is_ok();
-        let adapters = listing
-            .unwrap_or_default()
-            .iter()
-            .filter_map(|name| Mac::parse(name).ok())
-            .collect();
-        let fast_start = match fast_start_status(&registry) {
-            FastStart::Enabled => "enabled",
-            FastStart::Disabled => "disabled",
-            FastStart::Unknown => "unknown",
-        };
         let mut notes = vec![
             "读写 BTHPORT 密钥需要管理员 / SYSTEM 权限；请通过 UAC 提权调起本帮助程序（V4 待验证）"
                 .to_string(),
@@ -413,6 +422,40 @@ pub mod imp {
                 .iter()
                 .map(|field| format!("未经真机验证：{field}")),
         );
+
+        // 区分三种情况，避免把"读不到"误报成"本机没有适配器"：
+        // 1) 读到了但没有 MAC 形子键 → 可能真没有适配器，也可能键路径不对（V1）；
+        // 2) 拒绝访问 → 权限不足（V4）；
+        // 3) 键不存在 → 布局与本机不符（V1）。
+        let (adapters, privileged) = match registry.list_subkeys(&layout.keys_root) {
+            Ok(names) => {
+                let adapters: Vec<Mac> = names
+                    .iter()
+                    .filter_map(|name| Mac::parse(name).ok())
+                    .collect();
+                if adapters.is_empty() {
+                    notes.push(format!(
+                        "在 {} 下没有找到形如 MAC 的子键：可能是本机没有蓝牙适配器，也可能是键路径与本机不符（V1 未验证）。",
+                        layout.keys_root
+                    ));
+                }
+                (adapters, true)
+            }
+            Err(error) => {
+                notes.push(format!(
+                    "无法读取 {}：{}。Windows 侧提权尚未实现，请以管理员身份运行终端并加 --no-elevation。",
+                    layout.keys_root,
+                    describe_listing_error(&error)
+                ));
+                (Vec::new(), false)
+            }
+        };
+
+        let fast_start = match fast_start_status(&registry) {
+            FastStart::Enabled => "enabled",
+            FastStart::Disabled => "disabled",
+            FastStart::Unknown => "unknown",
+        };
         Ok(Inspection {
             platform: "windows".to_string(),
             privileged,

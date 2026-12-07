@@ -273,8 +273,12 @@ impl Wizard {
                 }
                 match inspection.adapters.len() {
                     0 => {
-                        self.notes
-                            .push(text(self.language, Msg::EnvNoAdapter).to_string());
+                        // 未提权（或读不到注册表）时适配器列表必然为空：此时"本机没有适配器"
+                        // 是错误结论，具体原因（拒绝访问 / 键路径不符）由后端给出的 note 说明。
+                        if inspection.privileged {
+                            self.notes
+                                .push(text(self.language, Msg::EnvNoAdapter).to_string());
+                        }
                     }
                     1 => {
                         self.adapter = inspection.adapters.first().copied();
