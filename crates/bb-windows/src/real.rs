@@ -12,9 +12,12 @@
 use std::borrow::Cow;
 use std::io;
 
+use winreg::HKEY;
 use winreg::RegKey;
-use winreg::enums::{KEY_READ, KEY_WRITE, RegType};
-use winreg::{HKCC, HKCR, HKCU, HKLM, HKU};
+use winreg::enums::{
+    HKEY_CLASSES_ROOT, HKEY_CURRENT_CONFIG, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, HKEY_USERS,
+    KEY_READ, KEY_WRITE, RegType,
+};
 
 use crate::error::{Error, Result};
 use crate::registry::{
@@ -34,18 +37,22 @@ impl WinRegRegistry {
 }
 
 /// 拆分路径的根键前缀与子路径。
-fn split_root(path: &str) -> Result<(RegKey, String)> {
+///
+/// 返回原始 `HKEY` 而不是 `RegKey`：winreg 0.56 的 `HKLM` 等是 `&RegKey` 常量，
+/// 而 `RegKey` 没有 `Clone`，直接返回会与"返回 owned `RegKey`"的签名冲突。
+/// 调用方用 `RegKey::predef(hive)` 取得 owned 句柄（它是 `const fn`，无额外开销）。
+fn split_root(path: &str) -> Result<(HKEY, String)> {
     let parts = segments(path);
     let Some(hive) = parts.first() else {
         return Err(Error::BadPath(path.to_string()));
     };
     let rest = parts[1..].join("\\");
     let root = match hive.to_ascii_uppercase().as_str() {
-        "HKLM" | "HKEY_LOCAL_MACHINE" => HKLM,
-        "HKCU" | "HKEY_CURRENT_USER" => HKCU,
-        "HKU" | "HKEY_USERS" => HKU,
-        "HKCR" | "HKEY_CLASSES_ROOT" => HKCR,
-        "HKCC" | "HKEY_CURRENT_CONFIG" => HKCC,
+        "HKLM" | "HKEY_LOCAL_MACHINE" => HKEY_LOCAL_MACHINE,
+        "HKCU" | "HKEY_CURRENT_USER" => HKEY_CURRENT_USER,
+        "HKU" | "HKEY_USERS" => HKEY_USERS,
+        "HKCR" | "HKEY_CLASSES_ROOT" => HKEY_CLASSES_ROOT,
+        "HKCC" | "HKEY_CURRENT_CONFIG" => HKEY_CURRENT_CONFIG,
         _ => return Err(Error::BadPath(path.to_string())),
     };
     Ok((root, rest))
@@ -53,7 +60,8 @@ fn split_root(path: &str) -> Result<(RegKey, String)> {
 
 /// 以只读权限打开键。
 fn open_read(path: &str) -> Result<RegKey> {
-    let (root, rest) = split_root(path)?;
+    let (hive, rest) = split_root(path)?;
+    let root = RegKey::predef(hive);
     if rest.is_empty() {
         return Ok(root);
     }
@@ -66,7 +74,8 @@ fn open_read(path: &str) -> Result<RegKey> {
 
 /// 以写权限打开键。
 fn open_write(path: &str) -> Result<RegKey> {
-    let (root, rest) = split_root(path)?;
+    let (hive, rest) = split_root(path)?;
+    let root = RegKey::predef(hive);
     if rest.is_empty() {
         return Ok(root);
     }
@@ -195,8 +204,9 @@ impl RegistryReader for WinRegRegistry {
 
 impl RegistryWriter for WinRegRegistry {
     fn create_key(&mut self, path: &str) -> Result<()> {
-        let (root, rest) = split_root(path)?;
-        root.create_subkey_with_flags(&rest, KEY_WRITE)
+        let (hive, rest) = split_root(path)?;
+        RegKey::predef(hive)
+            .create_subkey_with_flags(&rest, KEY_WRITE)
             .map(|_| ())
             .map_err(|source| Error::Io {
                 context: "创建注册表键",
@@ -226,8 +236,8 @@ impl RegistryWriter for WinRegRegistry {
     }
 
     fn delete_key(&mut self, path: &str) -> Result<()> {
-        let (root, rest) = split_root(path)?;
-        match root.delete_subkey(&rest) {
+        let (hive, rest) = split_root(path)?;
+        match RegKey::predef(hive).delete_subkey(&rest) {
             Ok(()) => Ok(()),
             Err(source) if source.kind() == io::ErrorKind::NotFound => Ok(()),
             Err(source) => Err(Error::Io {

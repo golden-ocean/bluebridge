@@ -26,7 +26,7 @@ every reboot.
 | Data model, export format v1, `age` passphrase encryption | Implemented, unit-tested |
 | BlueZ `info` parsing/writing, backup, atomic write, rollback, dry-run | Implemented, tested against temporary directories |
 | Windows registry abstraction, conversion, write plan, rollback, dry-run | Implemented and tested through `FakeRegistry` |
-| Windows real registry backend (`bb-windows/src/real.rs`, `winreg`) | Written but **not compiled yet** (needs a Windows build) |
+| Windows real registry backend (`bb-windows/src/real.rs`, `winreg`) | Type-checked and clippy-clean for `x86_64-pc-windows-msvc` **from Linux**; linking and runtime behaviour still need a real Windows machine |
 | **Windows privilege elevation (UAC) + IPC** | **Not implemented.** The Windows side cannot read or write `BTHPORT` through the GUI yet |
 | GUI shell (`bb-gui/src/view.rs`, `eframe` 0.38) | Compiles, links and passes `clippy -D warnings` on Linux; **not yet run on real hardware** |
 | BLE byte order (ERand / EDIV / IRK / CSRK) | **Unverified** — blocked behind explicit policy switches; use `bluebridge-cli probe` to decide |

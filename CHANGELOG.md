@@ -44,6 +44,10 @@
 - `bluebridge-cli` 的用法说明此前打印包名 `bb-cli`，改为 `CARGO_BIN_NAME`（`bluebridge-cli`）。
 - 工作区内部依赖此前只写 `path`，被 `cargo deny` 的 `wildcards = "deny"` 判为通配依赖；
   已为 5 个内部 crate 补上 `version = "0.1.0"`（`Cargo.lock` 不变）。
+- `bb-windows/src/real.rs`：winreg 0.56 的 `HKLM` 等是 `&RegKey` 常量且 `RegKey` 没有 `Clone`，
+  原先 `split_root` 返回 `(RegKey, String)` 无法成立（E0308）；改为返回原始 `HKEY`，
+  调用方用 `RegKey::predef(hive)` 取 owned 句柄。该错误此前只在 Windows 目标下才会暴露，
+  现在通过交叉检查发现并修复。
 - `bb-bluez` 的 `set()` 非穷尽匹配、`list_backups` 与 `SharedFileTransport::new` 的移动顺序错误。
 - 23 处 clippy 警告清零。
 
@@ -64,8 +68,8 @@
   Windows 侧目前只能以不提权的调试方式访问注册表。
 - **全部真机行为未验证**：V1–V12 处于"未验证"状态，代码中以显式策略或 `NeedsVerification`
   挡住，不会臆测。
-- `bb-windows/src/real.rs` 尚未编译（Windows 目标，本机无法构建）。
-  `bb-gui/src/view.rs` 已在 Linux 上编译、链接并通过 clippy，但尚未在真机上运行。
+- Windows 目标目前只做到**交叉类型检查 + clippy**（在 Linux 上 `--target x86_64-pc-windows-msvc`），
+  尚未在真机 Windows 上链接与运行；`bb-gui/src/view.rs` 已在 Linux 上编译、链接并通过 clippy。
 - `cargo deny check` 已实际运行并通过（cargo-deny 0.22.3，四项 ok、零告警）；
   19 个传递依赖的重复版本已逐条列入 `[bans] skip` 并注明理由。
 - macOS 本期不实现，仅保证编译通过。

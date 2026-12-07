@@ -108,6 +108,19 @@
 - 发布说明必须包含"尚未真机验证"与"Windows 提权未实现"的警告，以及 `SHA256SUMS` 的校验方法。
 - 未完成 `docs/compat.md` 的真机验证前，不得发布正式版本。
 
+## 跨平台验证约定
+
+- 本项目在 Linux 上开发，但 Windows 分支的代码**必须**用交叉检查覆盖，不允许"等真机再说"：
+  ```bash
+  rustup target add x86_64-pc-windows-msvc
+  cargo check  --workspace --all-targets --target x86_64-pc-windows-msvc
+  cargo clippy --workspace --all-targets --target x86_64-pc-windows-msvc -- -D warnings
+  ```
+  `cargo check` / `clippy` 不需要链接器，因此**不需要 Windows 也不需要 mingw**；
+  WSL2 同样可用（它就是 Linux）。只有"链接成 exe"和"运行时行为"才需要真机 Windows。
+- 交叉检查能抓到类型、借用、trait 实现、cfg 分支缺失等问题；**抓不到**链接错误、
+  Windows API 的运行时语义、ACL / 权限问题。后者仍属 `docs/formats.md` 的待验证项。
+
 ## 不确定项的处理（重要）
 
 `docs/formats.md` 第 6 节列出了 V1–V12 待真机验证项。规则：
