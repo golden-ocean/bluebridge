@@ -10,6 +10,17 @@ publish.workspace = true
 
 [dependencies]
 bb-core = { workspace = true }
+# 诊断信息（extra 字段）用 JSON 值表示。
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+# 备份文件名的时间戳标签。
+time = { workspace = true }
+# info 文档与待写入的密钥十六进制串在内存中的擦除。
+zeroize = { workspace = true }
+
+[dev-dependencies]
+# 用临时目录模拟 /var/lib/bluetooth，跨平台跑写入 / 回滚 / dry-run 测试。
+tempfile = { workspace = true }
 
 [lints]
 workspace = true

@@ -78,6 +78,7 @@
 | `sha2` | 导出文件 payload 摘要（SHA-256） | M2 | MIT OR Apache-2.0 |
 | `time` | RFC3339 时间戳解析与格式化（`formatting` + `parsing`） | M2 | MIT OR Apache-2.0 |
 | `proptest` | 十六进制 / MAC / 密钥的可逆性性质测试（dev 依赖） | M2 | MIT OR Apache-2.0 |
+| `tempfile` | 临时目录：bb-bluez 用它模拟 `/var/lib/bluetooth` 做写入 / 回滚 / dry-run 测试（dev 依赖） | M3 | MIT OR Apache-2.0 |
 
 关于 `age`：当前版本 0.13，其文档声明 **1.0 之前仅供测试用途**。这是已知风险，
 若后续有 1.0 稳定版，应在单独阶段评估升级（涉及 API 与文件格式兼容性）。

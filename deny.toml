@@ -2,9 +2,17 @@
 # 运行：cargo deny check
 # 说明：
 #   - M1 覆盖 serde / serde_json / thiserror / zeroize；
-#   - M2 新增 age / sha2 / time / proptest，**尚未在本机跑过 cargo-deny**
-#     （本机无法解压 crate 源码），必须在真机上执行一次 `cargo deny check`，
-#     若出现未列入 allow 的许可证，按"逐条说明理由"的方式补充，不要整体放宽；
+#   - M2 新增 age / sha2 / time / proptest，M3 新增 tempfile（dev 依赖）；
+#   - **尚未在本机跑过 cargo-deny**（本机无法解压 crate 源码），
+#     必须在真机上执行一次 `cargo deny check`；
+#   - 重要：`Cargo.lock` 是"特性无关"的，`age` 关闭默认 feature 后，
+#     它的**可选**依赖（x25519-dalek / hpke / ml-kem / p256 / borsh / fluent / rust-embed 等）
+#     仍会出现在锁文件里，但**不会被编译进产物**。cargo-deny 按锁文件审查，
+#     因此这些包的许可证与公告也会被检查；若公告检查出现噪音，
+#     优先用 `[graph] exclude` 精确排除，并写明"该包为 age 的未启用可选依赖"。
+#   - 本次已按 crates.io 上的实际许可证核对锁文件全部包（191 个），
+#     allow 列表只需补 Unlicense；若真机运行仍报未列入的许可证，
+#     按"逐条说明理由"的方式补充，不要整体放宽。
 #   - M4 引入 Windows 注册表依赖、M6 引入 egui 时同样必须重新评估 allow 列表。
 
 [graph]
@@ -37,6 +45,8 @@ allow = [
     "BSD-3-Clause",
     "ISC",
     "Zlib",
+    # memchr / walkdir / same-file / winapi-util 采用 "Unlicense OR MIT" 或 "Unlicense/MIT"。
+    "Unlicense",
 ]
 
 [bans]

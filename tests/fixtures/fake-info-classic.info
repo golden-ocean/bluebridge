@@ -1,0 +1,19 @@
+# 伪造样例：仅用于测试，密钥与设备名均为虚构
+[General]
+Name=Fake Keyboard
+Class=0x000540
+AddressType=public
+SupportedTechnologies=BR/EDR;
+Trusted=true
+Blocked=false
+
+[LinkKey]
+Key=00112233445566778899AABBCCDDEEFF
+Type=4
+PINLength=0
+
+[ConnectionParameters]
+MinInterval=6
+MaxInterval=9
+Latency=0
+Timeout=300

@@ -1,5 +1,5 @@
 # BlueBridge 工作区清单
-# 阶段：M2（bb-core 数据模型与导出格式）
+# 阶段：M3（bb-bluez：info 解析、备份、原子写入、回滚、dry-run）
 
 [workspace]
 resolver = "3"
@@ -40,6 +40,8 @@ time = { version = "0.3", features = ["formatting", "parsing"] }
 
 # 性质测试（dev 依赖）。
 proptest = "1"
+# 临时目录：bb-bluez 用它模拟 /var/lib/bluetooth 做写入 / 回滚 / dry-run 测试（dev 依赖）。
+tempfile = "3"
 
 # 工作区统一 lint。说明：
 # - unsafe_code = "deny"：本项目目前不需要 unsafe；将来若 Windows 注册表必须走 FFI，

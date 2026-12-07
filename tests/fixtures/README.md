@@ -13,3 +13,5 @@
 | 文件 | 说明 |
 | --- | --- |
 | `fake-export-v1.json` | 导出文件格式 v1 的伪造样例（结构示例，密钥为伪造值） |
+| `fake-info-classic.info` | BlueZ `info` 的经典蓝牙伪造样例（含未知节与注释行） |
+| `fake-info-ble.info` | BlueZ `info` 的 BLE 伪造样例（LTK / IRK / CSRK） |

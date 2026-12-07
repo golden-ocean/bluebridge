@@ -247,6 +247,23 @@ HKLM\SYSTEM\CurrentControlSet\Services\BTHPORT\Parameters\Keys
 | `ble.enc_size` | `[LongTermKey] EncSize` | BLE 子键 `KeyLength` | 直接映射 | ⚠️ |
 | 经典设备的 BLE 侧 | BlueZ 中若同时存在 `[LinkKey]` 与 LTK 节 → `kind = dual` | Windows 侧可能需要同时写值与子键 | ⚠️ 结构待验证 | ⚠️ V1/V2 |
 
+### 3.5 M3 实现约定（`bb-bluez` 已落地）
+
+以下约定已在 `bb-bluez` 实现，属于"实现选择"而非格式事实，一并记录以便回溯：
+
+| 主题 | 约定 |
+| --- | --- |
+| 往返保真 | 未改动的行逐字节保留：注释、空行、未知节与未知键、重复键、行内空白、BOM、LF/CRLF 混用、末尾有无换行。只有被显式写入的键会被重写为 `Key=Value` 规范形式 |
+| 备份 | 与原文件同目录：`info.<YYYYmmdd>T<HHMMSS>Z[-N].bak`，以 `create_new` + `0600` 创建（不覆盖已有备份）。同目录保证回滚时能原子替换 |
+| 写入 | 临时文件 `.info.bb-tmp-N`（`create_new` + `0600`）→ `fsync` → 设定原文件权限位 → `rename` → `fsync` 目录 → 复核磁盘字节与预期一致 |
+| dry-run | 只读：不解包写盘、不创建目录、不创建备份、不写临时文件、不改 mtime（测试用目录快照比对验证） |
+| 回滚 | 每个写步骤都登记逆操作，失败时**逆序**执行；报告区分"已回滚"与"回滚失败（需人工介入）"。备份文件不会被自动删除，作为人工兜底 |
+| 目录匹配 | 按解析后的 MAC 匹配已有目录（大小写与分隔符不敏感），**不做任何重命名**；`alias_macs` 只用于查找已有目录 |
+| 设备名 | 已存在的 `info` **不覆盖** `[General] Name`；仅在新建文件时写入 |
+| 未验证转换 | `erand` / `irk` / `csrk` / LTK 额外节 / CSRK 目标节都必须由 `ConversionPolicy` 显式指定，否则返回 `NeedsVerification`（绝不猜测） |
+| bluetoothd | **不启停服务**（V5 待验证）；`bb-bluez` 只提供只读状态探测 |
+| 已知限制 | 无法保留原文件属主（不引入 libc / 不使用 `unsafe`）；helper 以 root 运行时新建文件属主为 root。`Trusted` / `Blocked` / `Class` 等非密钥字段一律不写入 |
+
 ## 4. 字节序与数值转换规则
 
 记号约定：**"字节序列原样"** 指按存储/显示顺序逐字节转十六进制，不做任何反转。
@@ -433,3 +450,4 @@ HKLM\SYSTEM\CurrentControlSet\Services\BTHPORT\Parameters\Keys
 | --- | --- |
 | 2026-12-06 | M0 初稿：格式 v1 草案、字段映射、字节序争议、待验证清单 V1–V12 |
 | 2026-12-07 | M2 定稿：加密封装（写出二进制 age、读入兼容 armor、口令最短 12 字符）、摘要规范化定义（大写十六进制 SHA-256）；实现见 `bb-core` |
+| 2026-12-07 | M3：`bb-bluez` 落地——无损 INI 模型、备份 / 原子写入 / 回滚 / dry-run、`ConversionPolicy` 显式策略；实现约定见 3.5 |
