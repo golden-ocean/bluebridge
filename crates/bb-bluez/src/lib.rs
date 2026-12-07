@@ -34,7 +34,8 @@ pub use report::{ApplyFailure, ApplyReport, Backup, ChangeKind, DeviceReport, Fi
 pub use service::{ServiceStatus, bluetoothd_status};
 pub use store::{BACKUP_SUFFIX, INFO_FILE_NAME, StateDir};
 pub use write::{
-    DevicePlan, MAX_INFO_BYTES, Mode, WritePlan, apply, list_backups, preview, restore,
+    DevicePlan, MAX_INFO_BYTES, Mode, WritePlan, apply, list_backups, preview, read_info_doc,
+    restore,
 };
 
 /// BlueZ 状态目录根路径。

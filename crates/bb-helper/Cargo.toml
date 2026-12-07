@@ -15,6 +15,8 @@ bb-windows = { workspace = true }
 # 帮助程序与 GUI 之间通过管道交换结构化请求/响应，密钥不落盘。
 serde = { workspace = true }
 serde_json = { workspace = true }
+# 请求体可能含密钥，读入后立即用 Zeroizing 包裹。
+zeroize = { workspace = true }
 
 [lints]
 workspace = true

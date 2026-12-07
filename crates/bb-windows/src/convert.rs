@@ -23,6 +23,7 @@ use bb_core::{
     AddressType, BleKeys, ClassicKeys, Csrk, Device, DeviceKind, Erand, Irk, LinkKey, Ltk,
     MAX_TEXT_LEN, Mac,
 };
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
@@ -32,7 +33,8 @@ use crate::layout::{ClassicStorage, Layout};
 use crate::registry::{RegistryReader, RegistryValue, ValueKind, join_key};
 
 /// 16 位数值的字节序（用于 EDIV）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ByteOrder {
     /// 原样。
     AsIs,
@@ -41,7 +43,8 @@ pub enum ByteOrder {
 }
 
 /// 64 位数值的字节序（用于以 `REG_QWORD` 存储的 ERand）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum NumericOrder {
     /// 小端。
     LittleEndian,
@@ -50,7 +53,8 @@ pub enum NumericOrder {
 }
 
 /// 写入 Windows 时 ERand 使用的值类型（⚠️ V2）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ErandKind {
     /// `REG_BINARY(8)`：字节序列原样。
     Binary,
@@ -59,7 +63,8 @@ pub enum ErandKind {
 }
 
 /// 转换策略：所有"未经真机验证"的选择都必须在这里显式给出。
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct WindowsPolicy {
     /// `ble.ediv` ↔ Windows `EDIV`（`REG_DWORD` 低 16 位）的字节序（V3）。
     pub ediv: Option<ByteOrder>,

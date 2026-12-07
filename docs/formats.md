@@ -281,6 +281,22 @@ HKLM\SYSTEM\CurrentControlSet\Services\BTHPORT\Parameters\Keys
 | 结构探测 | `probe_structure` / `render_structure` 输出键路径、值名、类型、长度，**不含任何值**，用于回填 V1/V2 |
 | 已知限制 | 无法在不提权的情况下读 `BTHPORT\Parameters\Keys`；`delete_key` 要求键为空（回滚失败时需人工清理）；不做键重命名（留到 M7） |
 
+### 3.7 M5 实现约定（`bb-transfer` / `bb-helper` 已落地）
+
+| 主题 | 约定 |
+| --- | --- |
+| 传输抽象 | `Transport` trait；本期实现 `SharedFileTransport`（共享分区目录）与 `ManualFileTransport`（用户选定的单个文件）。`RemoteTransport`（短码 + 加密中转）只固定接口形状，**不实现** |
+| 文件名 | `bluebridge-<适配器 MAC 12 位大写十六进制>-<YYYYmmdd>T<HHMMSS>Z[-N].bbexp`，白名单校验（只允许 `[0-9A-Za-z._-]`、长度上限、结构必须匹配），因此不可能拼出目录之外的路径 |
+| 写盘 | 创建即 `0600`（Unix）+ 临时文件 + 原子重命名；`put` **不覆盖**已有文件，覆盖只能显式调用 `ManualFileTransport::replace` |
+| TOCTOU | 读到的内容附带指纹（长度 + SHA-256 + mtime）；"预览 → 执行"之间必须用 `ensure_unchanged` 复核，不一致即作废预览结果 |
+| helper 形态 | 同一个可执行文件的 `--helper` 子命令（Linux 由 `pkexec` 调起、Windows 由 UAC 提权）；一次请求、一次响应、随即退出，特权进程不常驻 |
+| helper 接口 | 只有 5 个操作：`inspect` / `read_state` / `write_state`（`dry_run` 时只读）/ `restore_backup` / `probe_structure`。请求与响应经 stdin / stdout 管道交换，**密钥不落盘** |
+| 路径隔离 | 特权进程**不接受调用方传来的任何路径**：注册表键路径与 BlueZ 目录都由它按固定布局 + 已校验 MAC 自行构造 |
+| 校验 | `write_state` 必须先做结构校验 + 摘要校验，并确认适配器 MAC 与本机一致，否则拒绝 |
+| 策略 | 请求里的转换策略开启 `deny_unknown_fields`，避免"看起来设置了、实际被忽略" |
+| 回滚 | Linux 侧 `restore_backup` 只接受设备 MAC，由特权进程自己挑最近一次备份，不接受路径 |
+| 已知限制 | Windows 上 `0600` 语义不适用，共享分区导出文件依赖分区自身 ACL（待验证）；`dry_run` 预览仍需提权（读系统状态本身需要权限） |
+
 ## 4. 字节序与数值转换规则
 
 记号约定：**"字节序列原样"** 指按存储/显示顺序逐字节转十六进制，不做任何反转。
@@ -469,3 +485,4 @@ HKLM\SYSTEM\CurrentControlSet\Services\BTHPORT\Parameters\Keys
 | 2026-12-07 | M2 定稿：加密封装（写出二进制 age、读入兼容 armor、口令最短 12 字符）、摘要规范化定义（大写十六进制 SHA-256）；实现见 `bb-core` |
 | 2026-12-07 | M3：`bb-bluez` 落地——无损 INI 模型、备份 / 原子写入 / 回滚 / dry-run、`ConversionPolicy` 显式策略；实现约定见 3.5 |
 | 2026-12-07 | M4：`bb-windows` 落地——注册表抽象 + `FakeRegistry`、布局、转换、写入计划 / 回滚 / dry-run、快速启动检测、脱敏结构探测；实现约定见 3.6 |
+| 2026-12-07 | M5：`bb-transfer`（文件名规则、指纹、共享文件 / 手动文件传输）与 `bb-helper`（最小接口的特权帮助程序协议）；实现约定见 3.7 |

@@ -10,6 +10,8 @@ publish.workspace = true
 
 [dependencies]
 bb-core = { workspace = true }
+# 转换策略需要经管道序列化给特权帮助程序（bb-helper）。
+serde = { workspace = true }
 # 诊断信息（extra 字段）用 JSON 值表示。
 serde_json = { workspace = true }
 thiserror = { workspace = true }

@@ -1,5 +1,5 @@
 # BlueBridge 工作区清单
-# 阶段：M4（bb-windows：注册表抽象、FakeRegistry、转换、写入计划与回滚）
+# 阶段：M5（bb-transfer 传输抽象 + bb-helper 特权帮助程序协议）
 
 [workspace]
 resolver = "3"
@@ -40,6 +40,8 @@ time = { version = "0.3", features = ["formatting", "parsing"] }
 
 # Windows 注册表访问（安全封装，本项目不使用 unsafe）。仅 bb-windows 在 Windows 目标下引用。
 winreg = "0.56"
+# 应用层错误（bb-cli / bb-gui）。
+anyhow = "1"
 
 # 性质测试（dev 依赖）。
 proptest = "1"

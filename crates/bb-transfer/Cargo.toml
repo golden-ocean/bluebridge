@@ -10,6 +10,14 @@ publish.workspace = true
 
 [dependencies]
 bb-core = { workspace = true }
+# 导出文件指纹（TOCTOU 防护）。
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+# 读到的导出文件内容含密钥，作用域结束即擦除。
+zeroize = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
 
 [lints]
 workspace = true

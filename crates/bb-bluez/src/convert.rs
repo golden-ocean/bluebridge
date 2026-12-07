@@ -15,6 +15,7 @@ use bb_core::{
     AddressType, BleKeys, ClassicKeys, Csrk, Device, DeviceKind, Erand, Irk, LinkKey, Ltk,
     MAX_TEXT_LEN, Mac,
 };
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
@@ -55,7 +56,8 @@ const KEY_RAND: &str = "Rand";
 /// 用于 `[LongTermKey] Rand`（对应导出文件的 `ble.erand`）。
 /// 公开资料对"是否需要反转"结论冲突且因设备而异（docs/formats.md V3），
 /// 因此必须显式指定。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum NumericOrder {
     /// 按大端解释（字节序列原样）。
     BigEndian,
@@ -66,7 +68,8 @@ pub enum NumericOrder {
 /// 十六进制字节序列是否需要反转。
 ///
 /// 用于 IRK / CSRK（docs/formats.md V3）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ByteOrder {
     /// 字节序列原样。
     AsIs,
@@ -75,7 +78,8 @@ pub enum ByteOrder {
 }
 
 /// CSRK 落在哪个节。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum SignatureSection {
     /// `[LocalSignatureKey]`。
     Local,
@@ -96,7 +100,8 @@ impl SignatureSection {
 /// 写入时除 `[LongTermKey]` 外还要同步哪些 LTK 节。
 ///
 /// ⚠️ 写入条件未经真机验证（V3/V7），默认只写主节。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum LtkSections {
     /// 只写 `[LongTermKey]`（默认）。
     #[default]
@@ -122,7 +127,8 @@ impl LtkSections {
 }
 
 /// 读取时从哪个节取 LTK（仅在多个节密钥不一致时必需）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum LtkSource {
     /// `[LongTermKey]`。
     LongTerm,
@@ -147,7 +153,8 @@ impl LtkSource {
 ///
 /// `None` 表示"未验证"：涉及该字段的读写会返回 [`Error::NeedsVerification`]。
 /// 这样做的目的是避免工具悄悄按错误规则搬运密钥，导致设备无法连接且难以排查。
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ConversionPolicy {
     /// `ble.erand` ↔ `[LongTermKey] Rand` 的字节序（V3）。
     pub erand: Option<NumericOrder>,

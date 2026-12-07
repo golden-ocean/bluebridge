@@ -80,12 +80,13 @@
 | `proptest` | 十六进制 / MAC / 密钥的可逆性性质测试（dev 依赖） | M2 | MIT OR Apache-2.0 |
 | `tempfile` | 临时目录：bb-bluez 用它模拟 `/var/lib/bluetooth` 做写入 / 回滚 / dry-run 测试（dev 依赖） | M3 | MIT OR Apache-2.0 |
 | `winreg` | Windows 注册表访问（安全封装，不引入 `unsafe`）。仅 `bb-windows` 在 `cfg(windows)` 目标下引用 | M4 | MIT |
+| `anyhow` | 应用层错误（`bb-cli` / `bb-gui`） | M5 | MIT OR Apache-2.0 |
 
 关于 `age`：当前版本 0.13，其文档声明 **1.0 之前仅供测试用途**。这是已知风险，
 若后续有 1.0 稳定版，应在单独阶段评估升级（涉及 API 与文件格式兼容性）。
 
 后续阶段计划引入（引入时必须补齐本表并跑 `cargo deny check`）：
-`anyhow`（M5，应用层错误）、egui/eframe（M6）。
+egui/eframe（M6）。
 
 ## 不确定项的处理（重要）
 

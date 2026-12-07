@@ -294,6 +294,14 @@ fn resolve_target(state: &StateDir, adapter: Mac, device: &Device) -> Result<Tar
     })
 }
 
+/// 读取并解析 `info` 文件；不存在时返回 `None`。
+///
+/// 公开给特权帮助程序（`bb-helper`）做"只读导出"使用：
+/// 读取路径与写入路径共用同一套安全检查（符号链接、大小上限、UTF-8）。
+pub fn read_info_doc(path: &Path) -> Result<Option<InfoDoc>> {
+    Ok(read_info(path)?.map(|existing| existing.doc))
+}
+
 /// 读取 `info` 文件；不存在返回 `None`。
 fn read_info(path: &Path) -> Result<Option<Existing>> {
     let meta = match fs::symlink_metadata(path) {
